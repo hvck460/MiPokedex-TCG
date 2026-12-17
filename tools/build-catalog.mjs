@@ -108,7 +108,7 @@ function formsOf(name, dex, type, setId, localId) {
   const parts = name.split(/\s*[&＆]\s*/)
   return dex.map((d, i) => {
     const f = classify(parts.length === dex.length ? parts[i] : dex.length === 1 ? name : '', d)
-    if (NATIVE.has(d)) f.region = 0
+    if (NATIVE.has(d) || d >= 906) f.region = 0
     // En la era XY el nombre no dice si es X o Y
     if (f.mega && !f.xy && d === 6) f.xy = type === 'Dragon' ? 1 : 2
     if (f.mega && !f.xy && d === 150 && setId === 'xy8') f.xy = ['63', '159'].includes(localId) ? 1 : ['64', '160'].includes(localId) ? 2 : 0
@@ -118,6 +118,37 @@ function formsOf(name, dex, type, setId, localId) {
 
 const sets = {}, cards = [], names = {}
 let errors = 0
+// Muchas cartas secretas (sobre todo asiáticas) vienen sin dexId: se identifican por el nombre
+const bare = n => String(n).replace(/\s*(VMAX|VSTAR|V-UNION|GX|EX|ex|V)$|[-\s]+(GX|EX|ex)$/g, '').replace(/[\s-]+$/, '').trim().toLowerCase()
+const byName = new Map()
+for (const root of ['data', 'data-asia'])
+  for (const file of walk(path.join(db, root))) {
+    let c
+    try { c = read(file) } catch { continue }
+    if (c?.category !== 'Pokemon' || c.dexId?.length !== 1) continue
+    for (const n of Object.values(c.name || {})) {
+      const votes = byName.get(bare(n)) || {}
+      votes[c.dexId[0]] = (votes[c.dexId[0]] || 0) + 1
+      byName.set(bare(n), votes)
+    }
+  }
+function guessDex(c) {
+  if (c.category && c.category !== 'Pokemon') return []
+  for (const n of Object.values(c.name)) {
+    // Quitamos prefijos de forma, mega o dueño hasta dar con un nombre conocido
+    const b = bare(n)
+    // Primero sin el nombre de la región: es lo más fiable
+    const local = b.replace(/^(alolan |galarian |hisuian |paldean |(アローラ|ガラル|ヒスイ|パルデア|阿羅拉|阿罗拉|伽勒爾|伽勒尔|洗翠|帕底亞|帕底亚|알로라|가라르|히스이|팔데아) ?)/, '')
+    const tries = [local, b.replace(/^(mega |m )/, ''), b.replace(/^(メガ|m)/, ''), b.replace(/^.+の/, ''), b.replace(/ [xy]$/, ''), b.replace(/^(mega |メガ)|( [xy]|[xy])$/gi, '')]
+    for (const t of tries) {
+      const votes = byName.get(t)
+      if (votes) return [Number(Object.entries(votes).sort((x, y) => y[1] - x[1])[0][0])]
+    }
+  }
+  return []
+}
+
+let guessed = 0
 for (const root of ['data', 'data-asia']) {
   for (const file of walk(path.join(db, root))) {
     if (path.relative(path.join(db, root), file).split(path.sep).length < 3) continue
@@ -134,7 +165,8 @@ for (const root of ['data', 'data-asia']) {
       name: set.name.es || set.name.en || set.name.ja || set.name['zh-tw'] || Object.values(set.name)[0] }
 
     const name = c.name.en || c.name.es || c.name.ja || Object.values(c.name)[0]
-    const dex = c.category === 'Pokemon' ? (c.dexId || []) : []
+    let dex = c.category === 'Pokemon' ? (c.dexId || []) : []
+    if (!dex.length) { dex = guessDex(c); if (dex.length) guessed++ }
     const products = list => [...new Set([
       c.thirdParty?.[list],
       ...(Array.isArray(c.variants) ? c.variants.map(v => v.thirdParty?.[list]) : []),
@@ -158,4 +190,4 @@ const dexNames = Object.fromEntries(Object.entries(names).map(([d, m]) =>
   [d, Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]]))
 if (cards.length < 20000) throw new Error(`Solo ${cards.length} cartas: algo ha cambiado en la base`)
 fs.writeFileSync(out, JSON.stringify({ built: new Date().toISOString().slice(0, 10), sets, dexNames, cards }))
-console.log({ cards: cards.length, sets: Object.keys(sets).length, names: Object.keys(dexNames).length, errors })
+console.log({ guessed, cards: cards.length, sets: Object.keys(sets).length, names: Object.keys(dexNames).length, errors })

@@ -1,5 +1,8 @@
 # Cambios
 
+## 1.4
+- Cartas sin número de Pokédex identificadas por nombre; rarezas con selección múltiple; asignadas en color y ✓ en las que tienes; precio bajo cada tienda.
+
 ## 1.3
 - Ficha en cuadrícula de 3 con precio y detalle al tocar.
 - Más filtros en la ficha y en la Pokédex.

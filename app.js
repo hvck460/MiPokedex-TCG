@@ -1,10 +1,9 @@
 'use strict'
-const VERSION = '1.3'
-const NEWS = ['La ficha de cada Pokémon muestra las cartas de 3 en 3 con su precio; toca una para ver las opciones.',
-  'Más filtros: expansión, ilustrador, versión, origen, precio máximo, tipo y forma regional.',
-  'Full art: arregladas las V, VMAX y GX japonesas, y añadidas las promos de ETB y First Partner.',
-  'Nuevo ajuste para contar las «ex» como full art.',
-  'El botón de Cardmarket abre ahora la búsqueda de la carta.']
+const VERSION = '1.4'
+const NEWS = ['Recuperadas miles de cartas secretas, sobre todo asiáticas, que no aparecían en su Pokémon.',
+  'Puedes marcar varias rarezas a la vez: se muestran las que sean de cualquiera de ellas.',
+  'En Pokédex y Megas, en color las cartas asignadas y con ✓ las que ya tienes.',
+  'En el detalle, el precio de cada tienda aparece bajo su botón.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -15,7 +14,7 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
-const emptyState = () => ({ owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, noImgHide: false })
+const emptyState = () => ({ owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
 let prices = load('mpdx-prices', {})
 const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
@@ -59,7 +58,9 @@ const slotName = s => {
 const inLang = c => !state.lang || c.langs.includes(state.lang)
 const isEx = c => /([ -]|[^A-Za-z ])(ex|EX)$/.test(c.name)
 const isFull = c => (state.faFix[c.id] ?? (c.fa || (state.exFull && isEx(c)) ? 1 : 0)) === 1
-const passes = c => inLang(c) && (!state.fa || isFull(c))
+const rarity = c => c.rarity && c.rarity !== 'None' ? c.rarity : 'Sin rareza'
+const inRarity = c => !state.rar.length || state.rar.includes(rarity(c))
+const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
 const chosenKey = s => state.fa ? s.key + '|fa' : s.key
 const num = d => '#' + String(d).padStart(4, '0')
 
@@ -160,6 +161,22 @@ let panelOpen = false // recordamos si el desplegable estaba abierto al redibuja
 const panel = (active, content) => `<details class="filters" ${panelOpen ? 'open' : ''}><summary>Filtros${active ? ` (${active})` : ''}</summary><div class="fgrid">${content}</div></details>`
 const bindPanel = root => root.querySelectorAll('details.filters').forEach(d => d.ontoggle = () => { panelOpen = d.open })
 
+let rarityOpen = false
+function rarityPicker() {
+  const all = [...new Set(CARDS.map(rarity))].sort((a, b) => a.localeCompare(b))
+  return `<details class="rarities" ${rarityOpen ? 'open' : ''}><summary>Rarezas${state.rar.length ? ` (${state.rar.length})` : ''}</summary><div class="checks">${all.map(r =>
+    `<label><input type="checkbox" data-r="${esc(r)}" ${state.rar.includes(r) ? 'checked' : ''}> ${esc(r)}</label>`).join('')}</div></details>`
+}
+function bindRarity(root, redraw) {
+  const box = root.querySelector('.rarities')
+  if (!box) return
+  box.ontoggle = () => { rarityOpen = box.open }
+  box.querySelectorAll('[data-r]').forEach(el => el.onchange = () => {
+    state.rar = el.checked ? [...state.rar, el.dataset.r] : state.rar.filter(r => r !== el.dataset.r)
+    save(); redraw()
+  })
+}
+
 const faButton = () => `<button id="fa" class="${state.fa ? 'on' : ''}" aria-pressed="${state.fa}">${state.fa ? '✓ ' : ''}Full art</button>`
 
 const mainSelect = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
@@ -167,14 +184,16 @@ const mainSelect = (id, label, values, current) => `<select id="${id}" aria-labe
 function renderDex() {
   $('#filters').innerHTML = `<div class="row">
     <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}</div>
-    ${panel([gen, have, state.lang, ptype, form, picked].filter(Boolean).length, `
+    ${panel([gen, have, state.lang, ptype, form, picked, state.rar.length].filter(Boolean).length, `
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
     ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
     ${view === 'dex' ? mainSelect('form', 'Todas las formas', [['0', 'Originales'], ['1', 'De Alola'], ['2', 'De Galar'], ['3', 'De Hisui'], ['4', 'De Paldea']], form) : ''}
-    ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}`)}`
+    ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}
+    ${rarityPicker()}`)}`
   bindPanel($('#filters'))
+  bindRarity($('#filters'), renderDex)
   $('#ptype').onchange = e => { ptype = e.target.value; drawSlots() }
   $('#picked').onchange = e => { picked = e.target.value; drawSlots() }
   if ($('#form')) $('#form').onchange = e => { form = e.target.value; drawSlots() }
@@ -194,9 +213,10 @@ function slotCard(s) {
   return ok.find(c => c.pt) || ok.find(c => !c.set.asia) || ok[0] || s.cards.find(passes)
 }
 
+const OWNED = '<span class="badge" title="La tengo">✓</span>'
 function drawSlots() {
   const q = query.trim().toLowerCase()
-  const all = SLOTS[view].filter(s => !state.fa || s.cards.some(isFull))
+  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length) || s.cards.some(c => inRarity(c) && (!state.fa || isFull(c))))
   const list = all.filter(s => {
     if (gen && (s.d < GENS[gen - 1][0] || s.d > GENS[gen - 1][1])) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
@@ -208,7 +228,8 @@ function drawSlots() {
   $('#count').textContent = `${all.filter(slotOwned).length} / ${all.length}`
   $('#main').innerHTML = list.length ? `<div class="grid">${list.map(s => {
     const c = slotCard(s)
-    return `<button class="tile ${slotOwned(s) ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(c) : 'Sin cartas'}</div><small>${num(s.d)} ${esc(slotName(s))}</small></button>`
+    const assigned = !!state.chosen[chosenKey(s)]
+    return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(c) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }).join('')}</div>` : '<p class="empty">No hay nada con esos filtros.</p>'
 }
 
@@ -222,11 +243,10 @@ function openSheet(data) {
   $('#sheet').scrollTop = 0
 }
 
-const noFilters = () => ({ rarity: '', serie: '', have: '', set: '', illu: '', kind: '', origin: '', max: '' })
+const noFilters = () => ({ serie: '', have: '', set: '', illu: '', kind: '', origin: '', max: '' })
 let filters = noFilters()
 const kind = c => c.name.match(/(VMAX|VSTAR|V-UNION|GX|ex|EX)$/)?.[1] || (/[^A-Za-z]V$/.test(c.name) ? 'V' : 'normal')
 const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
-  (!filters.rarity || c.rarity === filters.rarity) &&
   (!filters.serie || c.set.serie === filters.serie) &&
   (!filters.set || c.sk === filters.set) &&
   (!filters.illu || c.illu === filters.illu) &&
@@ -243,9 +263,9 @@ function filterBar(all) {
   const series = new Map()
   all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
   const sets = new Map(all.map(c => [c.sk, `${c.set.name} (${c.set.date.slice(0, 4)})`]))
-  const active = [...Object.values(filters), state.lang, state.noImgHide].filter(Boolean).length
+  const active = [...Object.values(filters), state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
   return `<div class="row filterbar">${faButton()}</div>${panel(active, `
-    ${select('rarity', 'Rareza', unique(c => c.rarity).sort().map(r => [r, r]))}
+    ${rarityPicker()}
     ${select('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
     ${select('set', 'Expansión', [...sets])}
     ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
@@ -259,6 +279,7 @@ function filterBar(all) {
 }
 function bindFilters(root, redraw) {
   bindPanel(root)
+  bindRarity(root, redraw)
   root.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
     const key = el.dataset.f
     if (key === 'lang') state.lang = el.value
@@ -267,7 +288,7 @@ function bindFilters(root, redraw) {
     save(); redraw()
   })
   const clear = root.querySelector('[data-f-clear]')
-  if (clear) clear.onclick = () => { filters = noFilters(); state.lang = ''; state.noImgHide = false; state.fa = false; save(); redraw() }
+  if (clear) clear.onclick = () => { filters = noFilters(); state.rar = []; state.lang = ''; state.noImgHide = false; state.fa = false; save(); redraw() }
   const fa = root.querySelector('#fa')
   if (fa) fa.onclick = () => { state.fa = !state.fa; save(); redraw() }
 }
@@ -280,8 +301,8 @@ const sheetCards = () => {
 const shortPrice = p => !p ? '…' : p.low ? eur(p.low) : '—'
 
 function cardCell(c) {
-  const mark = (state.chosen[chosenKey(sheet.slot || { key: '' })] === c.id ? '★ ' : '') + (state.owned[c.id] ? '✓ ' : '')
-  return `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div><span class="price">${mark}<b>${shortPrice(prices[c.id])}</b></span></button>`
+  const mark = (state.chosen[chosenKey(sheet.slot || { key: '' })] === c.id ? '★ ' : '') 
+  return `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}<span class="price">${mark}<b>${shortPrice(prices[c.id])}</b></span></button>`
 }
 
 function drawSheet() {
@@ -340,15 +361,13 @@ function drawDetail() {
   $('#detail').innerHTML = `<div class="row"><h2>${esc(c.name)}</h2><button data-act="close">Cerrar</button></div>
     <div class="big pic">${img(c)}</div>
     <div class="mut">${esc(c.set.name)} · ${esc(c.localId)} · ${c.set.date.slice(0, 4)}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
-    <div class="price">${priceText(p)}</div>
-    ${p?.usd ? `<div class="mut">TCGplayer $${p.usd.toFixed(2)}</div>` : ''}
     <div class="actions" data-card="${esc(c.id)}">
       <button data-act="own" class="${state.owned[c.id] ? 'on' : ''}">${state.owned[c.id] ? '✓ La tengo' : 'La tengo'}</button>
       ${s ? `<button data-act="pick" class="${chosen ? 'on' : ''}">${chosen ? '★ En el binder' : 'Elegir'}</button>` : ''}
       <button data-act="add">+ Binder</button>
       <button data-act="fa" class="${isFull(c) ? 'on' : ''}">${isFull(c) ? '✓ Es full art' : 'No es full art'}</button>
-      <a class="btn" target="_blank" rel="noopener" href="${cmLink(c)}">Cardmarket</a>
-      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer</a>` : ''}
+      <a class="btn" target="_blank" rel="noopener" href="${cmLink(c)}">Cardmarket<span class="price">${priceText(p)}</span></a>
+      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer<span class="price">${!p ? '…' : p.usd ? '$' + p.usd.toFixed(2) : 'Sin precio'}</span></a>` : ''}
       ${b ? '<button data-act="remove">Quitar de este binder</button>' : ''}
     </div>`
 }
@@ -468,7 +487,7 @@ function renderBinder() {
   bindFilters($('#filters'), () => { limit = 120; renderBinder() })
   $('#count').textContent = `${cards.filter(c => state.owned[c.id]).length} / ${cards.length}`
   $('#main').innerHTML = cards.length ? `<div class="grid">${cards.slice(0, limit).map(c =>
-    `<button class="tile ${state.owned[c.id] ? 'own' : 'miss'}" data-open="${esc(c.id)}"><div class="pic">${img(c)}</div><small>${esc(c.name)}</small></button>`).join('')}</div>
+    `<button class="tile ${b.type === 'manual' || state.owned[c.id] ? 'set' : 'miss'}" data-open="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}</small></button>`).join('')}</div>
     ${cards.length > limit ? '<button class="more" data-b="more">Ver más</button>' : ''}`
     : `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
   const find = $('#find')
