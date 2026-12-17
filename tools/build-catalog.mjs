@@ -1,10 +1,38 @@
 // Lee los .ts de tcgdex/cards-database SIN ejecutarlos y genera catalog.json
-// Uso: node tools/build-catalog.mjs <carpeta cards-database> [salida]
+// Uso: node tools/build-catalog.mjs <carpeta cards-database> <carpeta pokemon-tcg-data> [salida]
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 
-const db = process.argv[2], out = process.argv[3] || 'catalog.json'
+const db = process.argv[2], ptdir = process.argv[3], out = process.argv[4] || 'catalog.json'
+
+// Segunda fuente (pokemontcg.io): imágenes y rarezas de las cartas en inglés
+const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]|[\u0300-\u036f]/g, m => m === '&' ? 'and' : '')
+const num = s => String(s).toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, '$1')
+const pt = new Map()
+const json = f => JSON.parse(fs.readFileSync(f, 'utf8'))
+for (const s of json(path.join(ptdir, 'sets/en.json'))) {
+  const file = path.join(ptdir, 'cards/en', s.id + '.json')
+  if (!fs.existsSync(file)) continue
+  for (const c of json(file)) {
+    const img = c.images?.small?.match(/pokemontcg\.io\/([\w.]+\/\w+)\.png/)?.[1]
+    pt.set(norm(s.name) + '|' + num(c.number), { name: norm(c.name), img: img || '', rarity: c.rarity || '' })
+  }
+}
+
+// «Full art» = el arte ocupa toda la carta. Es una estimación: en la app se puede corregir carta a carta.
+const FA_RARITY = /^(Illustration rare|Special illustration rare|Ultra Rare|Hyper rare|Mega Hyper Rare|Mega Attack Rare|Black White Rare|RGB Rare|Futuristic Rare|Holo Rare (V|VMAX|VSTAR)|Shiny Ultra Rare|Shiny rare (V|VMAX)|Character( Super)? Rare)$/i
+const PT_FULL = /^(Rare Ultra|Rare Rainbow|Trainer Gallery Rare Holo|Rare Holo (GX|V|VMAX|VSTAR)|Rare Shiny GX|Illustration Rare|Special Illustration Rare|Hyper Rare)$/
+const PT_FRAMED = /^(Common|Uncommon|Rare|Rare Holo|Rare Holo EX|Double Rare)$/
+function fullArt(c, name, localId, date, extra) {
+  if (/[ -](GX|VMAX|VSTAR|V-UNION)$|(?<=[^ ]) V$/.test(name) || /^(TG|GG)\d/.test(localId)) return 1
+  if (PT_FULL.test(extra?.rarity)) return 1
+  if (PT_FRAMED.test(extra?.rarity)) return 0
+  if (FA_RARITY.test(c.rarity || '')) return 1
+  // Desde Negro y Blanco, las que pasan del número oficial de la expansión suelen ser full art
+  const official = c.set.cardCount?.official
+  return date >= '2011-03' && official && parseInt(localId, 10) > official && !/^(Common|Uncommon|Shiny rare)$/i.test(c.rarity || '') ? 1 : 0
+}
 const cache = new Map()
 
 function read(file) {
@@ -106,6 +134,10 @@ for (const root of ['data', 'data-asia']) {
     const forms = formsOf(name, dex, type, set.id, localId)
     cards.push([sk, localId, name, forms, Object.keys(c.name), c.illustrator || '', type, c.rarity || '',
       products('cardmarket'), products('tcgplayer')[0] || 0])
+    let extra = !asia && set.name.en ? pt.get(norm(set.name.en) + '|' + num(localId)) : null
+    // Comprobamos el nombre para no coger la imagen de otra carta
+    if (extra && extra.name.slice(0, 4) !== norm(name).slice(0, 4)) extra = null
+    cards.at(-1).push(fullArt(c, name, localId, date, extra), extra?.img || '')
     if (!asia && forms.length === 1 && !forms[0][1] && !forms[0][2] && c.name.en) {
       const m = (names[dex[0]] ||= {})
       const n = c.name.en.replace(/^(Galarian|Paldean|Hisuian|Alolan) /, '')
