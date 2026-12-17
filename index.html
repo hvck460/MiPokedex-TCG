@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14151c">
+<title>MiPokédex TCG</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="row"><h1>MiPokédex TCG</h1><span id="count"></span></div>
+  <div id="filters"></div>
+</header>
+<main id="main"><p class="empty">Cargando catálogo…</p></main>
+<nav id="nav">
+  <button data-view="dex">Pokédex</button>
+  <button data-view="mega">Megas</button>
+  <button data-view="binders">Mis binders</button>
+  <button data-view="settings">Ajustes</button>
+</nav>
+<dialog id="sheet"></dialog>
+<dialog id="news"></dialog>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
