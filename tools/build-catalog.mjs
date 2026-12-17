@@ -21,11 +21,20 @@ for (const s of json(path.join(ptdir, 'sets/en.json'))) {
 }
 
 // «Full art» = el arte ocupa toda la carta. Es una estimación: en la app se puede corregir carta a carta.
-const FA_RARITY = /^(Illustration rare|Special illustration rare|Ultra Rare|Hyper rare|Mega Hyper Rare|Mega Attack Rare|Black White Rare|RGB Rare|Futuristic Rare|Holo Rare (V|VMAX|VSTAR)|Shiny Ultra Rare|Shiny rare (V|VMAX)|Character( Super)? Rare)$/i
+const FA_RARITY = /^(Illustration rare|Special illustration rare|Ultra Rare|Hyper rare|Mega Hyper Rare|Mega Attack Rare|Black White Rare|RGB Rare|Futuristic Rare|Holo Rare (V|VMAX|VSTAR)|Shiny Ultra Rare|Shiny rare (V|VMAX)|Character( Super)? Rare|Amazing Rare|LEGEND)$/i
 const PT_FULL = /^(Rare Ultra|Rare Rainbow|Trainer Gallery Rare Holo|Rare Holo (GX|V|VMAX|VSTAR)|Rare Shiny GX|Illustration Rare|Special Illustration Rare|Hyper Rare)$/
 const PT_FRAMED = /^(Common|Uncommon|Rare|Rare Holo|Rare Holo EX|Double Rare)$/
+// Promos Black Star de las Elite Trainer Box: cuentan como full art (añade aquí las nuevas)
+const ETB = { xyp: [148], smp: [70, 125, 210], swshp: [50, 76, 77, 87, 144, 229, 291],
+  svp: [13, 14, 27, 44, 51, 65, 66, 75, 97, 98, 123, 129, 141, 159, 173, 189, 203, 209, 210],
+  mep: [9, 10, 22, 31, 70, 80, 88, 101, 127] }
+// First Partner Illustration Collection: MEP 037-063 y sus japonesas, M-P 101-127
+const FIRST_PARTNER = { mep: [37, 63], 'M-P': [101, 127] }
 function fullArt(c, name, localId, date, extra) {
-  if (/[ -](GX|VMAX|VSTAR|V-UNION)$|(?<=[^ ]) V$/.test(name) || /^(TG|GG)\d/.test(localId)) return 1
+  const fp = FIRST_PARTNER[c.set.id], n = Number(localId.replace(/\D/g, ''))
+  if (fp && n >= fp[0] && n <= fp[1]) return 1
+  if (ETB[c.set.id]?.includes(Number(localId.replace(/\D/g, '')))) return 1
+  if (/(GX|VMAX|VSTAR|V-UNION)$|[^A-Za-z]V$/.test(name) || /^(TG|GG)\d/.test(localId)) return 1
   if (PT_FULL.test(extra?.rarity)) return 1
   if (PT_FRAMED.test(extra?.rarity)) return 0
   if (FA_RARITY.test(c.rarity || '')) return 1
@@ -121,7 +130,7 @@ for (const root of ['data', 'data-asia']) {
     const sk = (asia ? 'a:' : 'w:') + set.id
     const date = typeof set.releaseDate === 'string' ? set.releaseDate
       : Object.values(set.releaseDate || {}).sort()[0] || ''
-    sets[sk] ||= { id: set.id, serie, asia, date,
+    sets[sk] ||= { id: set.id, serie, asia, date, cm: set.thirdParty?.cardmarket || 0,
       name: set.name.es || set.name.en || set.name.ja || set.name['zh-tw'] || Object.values(set.name)[0] }
 
     const name = c.name.en || c.name.es || c.name.ja || Object.values(c.name)[0]

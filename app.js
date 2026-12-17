@@ -1,8 +1,10 @@
 'use strict'
-const VERSION = '1.2'
-const NEWS = ['Cartas más grandes en las fichas, que ahora ocupan toda la pantalla del móvil.',
-  'Los filtros se guardan en un desplegable «Filtros», con más espacio.',
-  'La cabecera se esconde al deslizar hacia abajo y vuelve al subir un poco.']
+const VERSION = '1.3'
+const NEWS = ['La ficha de cada Pokémon muestra las cartas de 3 en 3 con su precio; toca una para ver las opciones.',
+  'Más filtros: expansión, ilustrador, versión, origen, precio máximo, tipo y forma regional.',
+  'Full art: arregladas las V, VMAX y GX japonesas, y añadidas las promos de ETB y First Partner.',
+  'Nuevo ajuste para contar las «ex» como full art.',
+  'El botón de Cardmarket abre ahora la búsqueda de la carta.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -13,13 +15,14 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
-const emptyState = () => ({ owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, noImgHide: false })
+const emptyState = () => ({ owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, noImgHide: false })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
 let prices = load('mpdx-prices', {})
 const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
 
 let DB, CARDS = [], BYID = new Map(), SLOTS = { dex: [], mega: [] }
 let view = 'dex', binder = null, query = '', gen = 0, have = '', limit = 120
+let ptype = '', form = '', picked = ''
 
 async function init() {
   DB = await (await fetch('catalog.json')).json()
@@ -54,7 +57,8 @@ const slotName = s => {
   return s.r ? `${n} ${REGION[s.r]}` : n
 }
 const inLang = c => !state.lang || c.langs.includes(state.lang)
-const isFull = c => (state.faFix[c.id] ?? c.fa) === 1
+const isEx = c => /([ -]|[^A-Za-z ])(ex|EX)$/.test(c.name)
+const isFull = c => (state.faFix[c.id] ?? (c.fa || (state.exFull && isEx(c)) ? 1 : 0)) === 1
 const passes = c => inLang(c) && (!state.fa || isFull(c))
 const chosenKey = s => state.fa ? s.key + '|fa' : s.key
 const num = d => '#' + String(d).padStart(4, '0')
@@ -134,11 +138,11 @@ async function getPrices(cards, onEach) {
 const eur = n => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 const priceText = p => !p ? '…' : p.failed ? 'Sin conexión con los precios' :
   p.low ? `desde ${eur(p.low)}` + (p.trend ? ` <span class="mut">tendencia ${eur(p.trend)}</span>` : '') : 'Sin precio en Cardmarket'
-function cmLink(c, p) {
-  const id = p?.pid || c.cm[0]
-  const lang = LANGS[state.lang] ? `&language=${LANGS[state.lang][1]}` : ''
-  return id ? `https://www.cardmarket.com/es/Pokemon/Products?idProduct=${id}${lang}`
-    : `https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`
+function cmLink(c) {
+  // Siempre en inglés: con el nombre del Pokémon salen todas sus versiones de esa expansión
+  const name = DB.dexNames[c.forms[0]?.[0]] || c.name
+  const set = c.set.cm ? `idExpansion=${c.set.cm}&` : ''
+  return `https://www.cardmarket.com/es/Pokemon/Products/Search?${set}searchString=${encodeURIComponent(name)}`
 }
 
 /* ---------- vistas ---------- */
@@ -158,14 +162,22 @@ const bindPanel = root => root.querySelectorAll('details.filters').forEach(d => 
 
 const faButton = () => `<button id="fa" class="${state.fa ? 'on' : ''}" aria-pressed="${state.fa}">${state.fa ? '✓ ' : ''}Full art</button>`
 
+const mainSelect = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+
 function renderDex() {
   $('#filters').innerHTML = `<div class="row">
     <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}</div>
-    ${panel([gen, have, state.lang].filter(Boolean).length, `
+    ${panel([gen, have, state.lang, ptype, form, picked].filter(Boolean).length, `
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
-    ${langSelect()}`)}`
+    ${langSelect()}
+    ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
+    ${view === 'dex' ? mainSelect('form', 'Todas las formas', [['0', 'Originales'], ['1', 'De Alola'], ['2', 'De Galar'], ['3', 'De Hisui'], ['4', 'De Paldea']], form) : ''}
+    ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}`)}`
   bindPanel($('#filters'))
+  $('#ptype').onchange = e => { ptype = e.target.value; drawSlots() }
+  $('#picked').onchange = e => { picked = e.target.value; drawSlots() }
+  if ($('#form')) $('#form').onchange = e => { form = e.target.value; drawSlots() }
   $('#q').oninput = e => { query = e.target.value; drawSlots() }
   $('#gen').onchange = e => { gen = +e.target.value; drawSlots() }
   $('#have').onchange = e => { have = e.target.value; drawSlots() }
@@ -188,6 +200,9 @@ function drawSlots() {
   const list = all.filter(s => {
     if (gen && (s.d < GENS[gen - 1][0] || s.d > GENS[gen - 1][1])) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
+    if (ptype && !s.cards.some(c => c.type === ptype)) return false
+    if (form && view === 'dex' && s.r !== +form) return false
+    if (picked && !!state.chosen[chosenKey(s)] !== (picked === 'yes')) return false
     return !have || slotOwned(s) === (have === 'yes')
   })
   $('#count').textContent = `${all.filter(slotOwned).length} / ${all.length}`
@@ -200,36 +215,47 @@ function drawSlots() {
 /* ---------- ficha con la lista de cartas ---------- */
 let sheet = null // { title, cards, slot, shown }
 function openSheet(data) {
-  if (!$('#sheet').open) { filters = noFilters(); panelOpen = false }
-  sheet = { shown: 30, ...data }
-  drawSheet()
+  filters = noFilters(); panelOpen = false
+  sheet = { shown: 60, ...data }
+  updateSheet()
   if (!$('#sheet').open) { $('#sheet').showModal(); history.pushState({ sheet: 1 }, '') }
   $('#sheet').scrollTop = 0
 }
-const closeSheet = () => history.state?.sheet ? history.back() : $('#sheet').close()
-addEventListener('popstate', () => { if ($('#sheet').open) { $('#sheet').close(); render() } })
-$('#sheet').addEventListener('cancel', e => { e.preventDefault(); closeSheet() })
 
-const noFilters = () => ({ rarity: '', serie: '', have: '' })
+const noFilters = () => ({ rarity: '', serie: '', have: '', set: '', illu: '', kind: '', origin: '', max: '' })
 let filters = noFilters()
-const applyFilters = list => list.filter(c => passes(c) &&
+const kind = c => c.name.match(/(VMAX|VSTAR|V-UNION|GX|ex|EX)$/)?.[1] || (/[^A-Za-z]V$/.test(c.name) ? 'V' : 'normal')
+const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.rarity || c.rarity === filters.rarity) &&
   (!filters.serie || c.set.serie === filters.serie) &&
+  (!filters.set || c.sk === filters.set) &&
+  (!filters.illu || c.illu === filters.illu) &&
+  (!filters.kind || kind(c) === filters.kind) &&
+  (!filters.origin || !!c.set.asia === (filters.origin === 'asia')) &&
   (!filters.have || !!state.owned[c.id] === (filters.have === 'yes')) &&
+  (ignorePrice || !filters.max || prices[c.id]?.low <= +filters.max) &&
   (!state.noImgHide || !noImg.has(c.id)))
 
 // Las opciones salen de las propias cartas, así no hay filtros vacíos
 function filterBar(all) {
   const select = (key, label, values) => `<select data-f="${key}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${esc(v)}" ${filters[key] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
-  const rarities = [...new Set(all.map(c => c.rarity).filter(r => r && r !== 'None'))].sort()
-  const series = new Map(all.map(c => [c.set.serie, c.set.date.slice(0, 4)]))
-  const active = [filters.rarity, filters.serie, filters.have, state.lang, state.noImgHide].filter(Boolean).length
+  const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
+  const series = new Map()
+  all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
+  const sets = new Map(all.map(c => [c.sk, `${c.set.name} (${c.set.date.slice(0, 4)})`]))
+  const active = [...Object.values(filters), state.lang, state.noImgHide].filter(Boolean).length
   return `<div class="row filterbar">${faButton()}</div>${panel(active, `
-    ${select('rarity', 'Rareza', rarities.map(r => [r, r]))}
-    ${select('serie', 'Época', [...series].map(([k]) => [k, `${k} (${all.find(c => c.set.serie === k).set.date.slice(0, 4)})`]))}
+    ${select('rarity', 'Rareza', unique(c => c.rarity).sort().map(r => [r, r]))}
+    ${select('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
+    ${select('set', 'Expansión', [...sets])}
+    ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
+    ${select('illu', 'Ilustrador', unique(c => c.illu).sort().map(n => [n, n]))}
+    ${select('origin', 'Origen', [['west', 'Occidentales'], ['asia', 'Asiáticas']])}
     ${select('have', 'Tengo y faltan', [['yes', 'Las que tengo'], ['no', 'Me faltan']])}
+    ${select('max', 'Cualquier precio', ['1', '2', '5', '10', '20', '50', '100'].map(n => [n, `Hasta ${n} €`]))}
     <select data-f="lang" aria-label="Idioma">${langSelect().replace(/^<select[^>]*>|<\/select>$/g, '')}</select>
-    <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>`)}`
+    <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>
+    <button data-f-clear>Quitar filtros</button>`)}`
 }
 function bindFilters(root, redraw) {
   bindPanel(root)
@@ -240,88 +266,131 @@ function bindFilters(root, redraw) {
     else filters[key] = el.value
     save(); redraw()
   })
+  const clear = root.querySelector('[data-f-clear]')
+  if (clear) clear.onclick = () => { filters = noFilters(); state.lang = ''; state.noImgHide = false; state.fa = false; save(); redraw() }
   const fa = root.querySelector('#fa')
   if (fa) fa.onclick = () => { state.fa = !state.fa; save(); redraw() }
 }
 
 const sheetCards = () => {
-  const list = sheet.single ? sheet.cards : applyFilters(sheet.cards)
+  const list = applyFilters(sheet.cards)
   const price = c => prices[c.id]?.low ?? Infinity
   return state.sort === 'price' ? [...list].sort((a, b) => price(a) - price(b)) : list
 }
+const shortPrice = p => !p ? '…' : p.low ? eur(p.low) : '—'
 
-function cardRow(c) {
-  const s = sheet.slot, chosen = s && state.chosen[chosenKey(s)] === c.id
-  return `<div class="item" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div><div class="info">
-    <b>${esc(c.name)}</b>
-    <div class="mut">${esc(c.set.name)} · ${esc(c.localId)} · ${c.set.date.slice(0, 4)}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
-    <div class="price">${priceText(prices[c.id])}</div>
-    ${prices[c.id]?.usd ? `<div class="mut">TCGplayer $${prices[c.id].usd.toFixed(2)}</div>` : ''}
-    </div><div class="actions">
-      <button data-act="own" class="${state.owned[c.id] ? 'on' : ''}">${state.owned[c.id] ? '✓ La tengo' : 'La tengo'}</button>
-      ${s ? `<button data-act="pick" class="${chosen ? 'on' : ''}">${chosen ? '★ En el binder' : 'Elegir'}</button>` : ''}
-      <button data-act="add">+ Binder</button>
-      <button data-act="fa" class="${isFull(c) ? 'on' : ''}">${isFull(c) ? '✓ Es full art' : 'No es full art'}</button>
-      <a class="btn" target="_blank" rel="noopener" data-link="cm" href="${cmLink(c, prices[c.id])}">Cardmarket</a>
-      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer</a>` : ''}
-    </div></div>`
+function cardCell(c) {
+  const mark = (state.chosen[chosenKey(sheet.slot || { key: '' })] === c.id ? '★ ' : '') + (state.owned[c.id] ? '✓ ' : '')
+  return `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div><span class="price">${mark}<b>${shortPrice(prices[c.id])}</b></span></button>`
 }
 
 function drawSheet() {
   const list = sheetCards()
   $('#sheet').innerHTML = `<div class="row"><h2>${esc(sheet.title)}</h2><button data-act="close">Cerrar</button></div>
-    ${sheet.single ? '' : filterBar(sheet.cards)}
+    ${filterBar(sheet.cards)}
     <div class="row" style="margin-top:8px">
       <select id="sort"><option value="date">Más antigua primero</option><option value="price" ${state.sort === 'price' ? 'selected' : ''}>Más barata primero</option></select>
       ${sheet.slot ? '<button class="primary" data-act="cheap">Elegir la más barata</button>' : ''}
     </div><div class="mut" id="status">${list.length} cartas</div>
-    ${list.slice(0, sheet.shown).map(cardRow).join('') || '<p class="empty">No hay cartas con esos filtros.</p>'}
+    <div class="cgrid">${list.slice(0, sheet.shown).map(cardCell).join('')}</div>
+    ${list.length ? '' : '<p class="empty">No hay cartas con esos filtros.</p>'}
     ${list.length > sheet.shown ? '<button class="more" data-act="more">Ver más</button>' : ''}`
-  bindFilters($('#sheet'), drawSheet)
-  $('#sort').onchange = async e => {
-    state.sort = e.target.value; save()
-    if (state.sort === 'price') await loadAllPrices()
-    drawSheet()
+  bindFilters($('#sheet'), updateSheet)
+  $('#sort').onchange = e => { state.sort = e.target.value; save(); updateSheet() }
+  refreshPrices(list.slice(0, sheet.shown))
+}
+// Para ordenar o filtrar por precio hacen falta antes todos los precios
+async function updateSheet() {
+  const mine = sheet
+  drawSheet()
+  if (state.sort === 'price' || filters.max) {
+    await loadAllPrices()
+    if (sheet === mine) drawSheet()
   }
-  refreshPrices(state.sort === 'price' ? sheetCards() : list.slice(0, sheet.shown))
 }
 
 async function refreshPrices(cards) {
   const mine = sheet
   await getPrices(cards, (c, p) => {
     if (sheet !== mine) return
-    const row = [...$('#sheet').querySelectorAll('[data-card]')].find(r => r.dataset.card === c.id)
-    if (!row) return
-    row.querySelector('.price').innerHTML = priceText(p)
-    row.querySelector('[data-link=cm]').href = cmLink(c, p)
+    const cell = [...$('#sheet').querySelectorAll('[data-card]')].find(r => r.dataset.card === c.id)
+    if (cell) cell.querySelector('.price b').textContent = shortPrice(p)
   })
 }
 async function loadAllPrices() {
-  const list = applyFilters(sheet.cards)
+  const list = applyFilters(sheet.cards, true)
   let done = 0
   await getPrices(list, () => { const el = $('#status'); if (el) el.textContent = `Buscando precios… ${++done} / ${list.length}` })
 }
 
+/* ---------- detalle de una carta ---------- */
+document.body.insertAdjacentHTML('beforeend', '<dialog id="detail"></dialog>')
+let detail = null // { card, slot, binder }
+function openDetail(card, slot, fromBinder) {
+  detail = { card, slot, binder: fromBinder }
+  drawDetail()
+  $('#detail').showModal()
+  history.pushState({ sheet: 1 }, '')
+  $('#detail').scrollTop = 0
+  getPrice(card).then(() => { if (detail?.card === card && $('#detail').open) drawDetail() })
+}
+function drawDetail() {
+  const { card: c, slot: s, binder: b } = detail, p = prices[c.id]
+  const chosen = s && state.chosen[chosenKey(s)] === c.id
+  $('#detail').innerHTML = `<div class="row"><h2>${esc(c.name)}</h2><button data-act="close">Cerrar</button></div>
+    <div class="big pic">${img(c)}</div>
+    <div class="mut">${esc(c.set.name)} · ${esc(c.localId)} · ${c.set.date.slice(0, 4)}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
+    <div class="price">${priceText(p)}</div>
+    ${p?.usd ? `<div class="mut">TCGplayer $${p.usd.toFixed(2)}</div>` : ''}
+    <div class="actions" data-card="${esc(c.id)}">
+      <button data-act="own" class="${state.owned[c.id] ? 'on' : ''}">${state.owned[c.id] ? '✓ La tengo' : 'La tengo'}</button>
+      ${s ? `<button data-act="pick" class="${chosen ? 'on' : ''}">${chosen ? '★ En el binder' : 'Elegir'}</button>` : ''}
+      <button data-act="add">+ Binder</button>
+      <button data-act="fa" class="${isFull(c) ? 'on' : ''}">${isFull(c) ? '✓ Es full art' : 'No es full art'}</button>
+      <a class="btn" target="_blank" rel="noopener" href="${cmLink(c)}">Cardmarket</a>
+      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer</a>` : ''}
+      ${b ? '<button data-act="remove">Quitar de este binder</button>' : ''}
+    </div>`
+}
+const closeSheet = () => history.back()
+addEventListener('popstate', () => {
+  if ($('#detail').open) {
+    $('#detail').close()
+    if ($('#sheet').open) { const top = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = top } else render()
+  } else if ($('#sheet').open) { $('#sheet').close(); panelOpen = false; render() }
+})
+for (const d of [$('#sheet'), $('#detail')]) d.addEventListener('cancel', e => { e.preventDefault(); closeSheet() })
+
 $('#sheet').addEventListener('click', async e => {
-  const el = e.target.closest('[data-act]')
-  if (!el) return
-  const act = el.dataset.act, id = el.closest('[data-card]')?.dataset.card
-  const top = $('#sheet').scrollTop
+  const cell = e.target.closest('.cell')
+  if (cell) return openDetail(BYID.get(cell.dataset.card), sheet.slot)
+  const act = e.target.closest('[data-act]')?.dataset.act
   if (act === 'close') return closeSheet()
-  if (act === 'more') sheet.shown += 30
-  if (act === 'own') { state.owned[id] ? delete state.owned[id] : state.owned[id] = 1 }
-  if (act === 'pick') { const k = chosenKey(sheet.slot); state.chosen[k] === id ? delete state.chosen[k] : state.chosen[k] = id }
-  if (act === 'fa') state.faFix[id] = isFull(BYID.get(id)) ? 0 : 1
-  if (act === 'add') return addToBinder(id, el)
+  if (act === 'more') { const top = $('#sheet').scrollTop; sheet.shown += 60; drawSheet(); $('#sheet').scrollTop = top }
   if (act === 'cheap') {
-    el.disabled = true
+    e.target.disabled = true
     await loadAllPrices()
     const best = applyFilters(sheet.cards).filter(c => prices[c.id]?.low).sort((a, b) => prices[a.id].low - prices[b.id].low)[0]
-    if (!best) { el.disabled = false; return void ($('#status').textContent = 'No se ha encontrado ningún precio.') }
+    if (!best) { e.target.disabled = false; return void ($('#status').textContent = 'No se ha encontrado ningún precio.') }
     state.chosen[chosenKey(sheet.slot)] = best.id
     state.sort = 'price'
+    save(); drawSheet(); $('#sheet').scrollTop = 0
   }
-  save(); drawSheet(); $('#sheet').scrollTop = act === 'cheap' ? 0 : top
+})
+
+$('#detail').addEventListener('click', e => {
+  const el = e.target.closest('[data-act]')
+  if (!el) return
+  const act = el.dataset.act, id = detail.card.id
+  if (act === 'close') return closeSheet()
+  if (act === 'add') return addToBinder(id, el)
+  if (act === 'own') { state.owned[id] ? delete state.owned[id] : state.owned[id] = 1 }
+  if (act === 'pick') { const k = chosenKey(detail.slot); state.chosen[k] === id ? delete state.chosen[k] : state.chosen[k] = id }
+  if (act === 'fa') state.faFix[id] = isFull(detail.card) ? 0 : 1
+  if (act === 'remove') detail.binder.cards = detail.binder.cards.filter(x => x !== id)
+  save()
+  if (act === 'remove') return closeSheet()
+  drawDetail()
 })
 
 function addToBinder(id, button) {
@@ -416,10 +485,12 @@ function renderSettings() {
   $('#main').innerHTML = `
     <div class="box"><b>Coste de lo que me falta</b><p class="mut">Suma el precio «desde» de las cartas que has elegido en Pokédex y Megas y aún no tienes.</p>
       <button data-s="total">Calcular</button> <span id="total"></span></div>
+    <div class="box"><b>Full art</b><p><label><input id="exfull" type="checkbox" ${state.exFull ? 'checked' : ''}> Contar también las «ex» y «EX»</label></p></div>
     <div class="box"><b>Copia de seguridad</b><p class="mut">Incluye cartas, elecciones, binders y ajustes. Los datos viven solo en este dispositivo: exporta para pasarlos a otro.</p>
       <div class="row"><button data-s="export">Exportar</button><label class="btn">Importar<input id="import" type="file" accept=".json,application/json" hidden></label></div></div>
     <div class="box"><b>Versión ${VERSION}</b><p class="mut">Catálogo del ${esc(DB.built)} · ${CARDS.length.toLocaleString('es-ES')} cartas · Datos de TCGdex</p>
       <div class="row"><button data-s="news">Ver novedades</button><button data-s="update">Buscar actualización</button></div></div>`
+  $('#exfull').onchange = e => { state.exFull = e.target.checked; save() }
   $('#import').onchange = async e => {
     try {
       const data = JSON.parse(await e.target.files[0].text())
@@ -483,13 +554,8 @@ $('#main').addEventListener('click', e => {
     openSheet({ title: `${num(found.d)} ${slotName(found)}`, cards: found.cards, slot: found })
   }
   if (open) {
-    const c = BYID.get(open.dataset.open), current = state.binders.find(x => x.id === binder)
-    openSheet({ title: c.name, cards: [c], single: true })
-    if (current?.type === 'manual') {
-      const rm = Object.assign(document.createElement('button'), { textContent: 'Quitar de este binder', className: 'more' })
-      rm.onclick = () => { current.cards = current.cards.filter(id => id !== c.id); save(); closeSheet() }
-      $('#sheet').append(rm)
-    }
+    const current = state.binders.find(x => x.id === binder)
+    openDetail(BYID.get(open.dataset.open), null, current?.type === 'manual' ? current : null)
   }
   if (b) { binder = b.dataset.binder; limit = 120; filters = noFilters(); render(); scrollTo(0, 0) }
   if (more) { limit += 120; renderBinder() }

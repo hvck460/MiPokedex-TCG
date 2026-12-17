@@ -33,12 +33,14 @@ nav button.sel{color:var(--acc);font-weight:700}
 dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px;width:min(640px,96vw);max-height:90vh;overflow:auto}
 dialog::backdrop{background:#000a}
 dialog h2{font-size:17px;margin:0;flex:1}
-.item{display:grid;grid-template-columns:clamp(120px,38%,170px) 1fr;gap:10px 12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
-.item .pic{aspect-ratio:63/88;background:#2a2d3b;border-radius:8px;overflow:hidden;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mut)}
-.item .actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.item .actions>*{text-align:center;min-height:40px}
-.item .info{flex:1;min-width:0}
-.item button,.item .btn{font-size:14px}
+.cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.cell{padding:4px;min-width:0;text-align:center;content-visibility:auto;contain-intrinsic-size:auto 180px}
+.cell .pic{aspect-ratio:63/88;border-radius:6px;overflow:hidden;background:#2a2d3b;font-size:11px;color:var(--mut);display:flex;align-items:center;justify-content:center}
+.cell.own{border-color:var(--ok)}
+.cell .price{display:block;font-size:13px;margin-top:3px;white-space:nowrap}
+.big{width:min(100%,320px);aspect-ratio:63/88;margin:10px auto;border-radius:10px;overflow:hidden;background:#2a2d3b;display:flex;align-items:center;justify-content:center}
+#detail .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+#detail .actions>*{text-align:center;min-height:44px}
 .price{font-weight:700;color:var(--acc)}
 .mut{color:var(--mut);font-size:13px}
 .empty{color:var(--mut);text-align:center;margin:40px 10px}

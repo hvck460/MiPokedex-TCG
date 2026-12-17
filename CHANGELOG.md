@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.3
+- Ficha en cuadrícula de 3 con precio y detalle al tocar.
+- Más filtros en la ficha y en la Pokédex.
+- Full art: V/VMAX/GX japonesas, promos de ETB y First Partner, y ajuste para las «ex».
+- Cardmarket abre la búsqueda en lugar del enlace directo.
+
 ## 1.2
 - Móvil: cartas más grandes, ficha a pantalla completa, filtros plegables y cabecera que se esconde al deslizar.
 
