@@ -1,9 +1,9 @@
 'use strict'
-const VERSION = '1.7'
-const NEWS = ['Binders y Pokédex por hojas de 9 o 12 huecos, a tu elección; en los tuyos puedes reordenar y añadir hojas.',
-  'Cantidades, estado e idioma de cada carta, notas, favoritas, wishlist con aviso de precio y lista para cambios.',
-  'Nueva pestaña Buscar y otra de estadísticas con el valor de tu colección.',
-  'Temas claro y oscuro con color a elegir, exportación a CSV, alta rápida por código y copias internas.']
+const VERSION = '1.7.1'
+const NEWS = ['Binders más cómodos en el móvil: cabecera compacta, paginador fijo abajo y deslizado más fiable.',
+  'Buscador dentro de la lista de cartas y de cada binder, y más filtros (tipo, año, marcas, orden).',
+  'Expansiones: filtra por internacional, japonés y chino y elige varias a la vez (cualquiera de ellas).',
+  'Al reordenar ya no se cambia de hoja sin querer: usa ‹ › para mover cartas entre hojas.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -21,7 +21,7 @@ const save = () => { if (!store('mpdx-state', state)) alert('No se han podido gu
 
 let DB, CARDS = [], BYID = new Map(), SLOTS = { dex: [], mega: [] }
 let view = 'dex', binder = null, query = '', gen = 0, have = '', limit = 120
-let ptype = '', form = '', picked = '', mset = ''
+let ptype = '', form = '', picked = '', mset = { regions: [], sets: [] }
 
 async function init() {
   DB = await (await fetch('catalog.json')).json()
@@ -61,9 +61,15 @@ const isEx = c => /([ -]|[^A-Za-z ])(ex|EX)$/.test(c.name)
 const isFull = c => (state.faFix[c.id] ?? (c.fa || (state.exFull && isEx(c)) ? 1 : 0)) === 1
 const rarity = c => c.rarity && c.rarity !== 'None' ? c.rarity : 'Sin rareza'
 const inRarity = c => !state.rar.length || state.rar.includes(rarity(c))
-const inSet = c => !mset || c.sk === mset
+const REGIONS = [['west', 'Internacional'], ['ja', 'Japonés'], ['zh', 'Chino']]
+const regionOf = k => k[0] === 'w' ? 'west' : k[0] === 'a' ? 'ja' : 'zh'
+const setHit = (c, sel) => (!sel.regions.length || sel.regions.includes(regionOf(c.sk))) && (!sel.sets.length || sel.sets.includes(c.sk))
+const setCount = sel => sel.regions.length + sel.sets.length
+const inSet = c => setHit(c, mset)
 const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
 const chosenKey = s => state.fa ? s.key + '|fa' : s.key
+const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const hayOf = c => c._h ??= fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.id, c.illu, c.localId, rarity(c)].join(' '))
 const qty = id => +state.owned[id] || 0
 const COND = [['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']]
 const num = d => '#' + String(d).padStart(4, '0')
@@ -177,12 +183,12 @@ function turnPage(d) {
   if (btn && !btn.disabled) { pageNo[key] += d; redraw(); scrollTo(0, 0) }
 }
 let touch = null
-document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('#main') ? [e.touches[0].clientX, e.touches[0].clientY] : null }, { passive: true })
+document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('#main') && !e.target.closest('select,input,textarea,.pager') && !reorder ? [e.touches[0].clientX, e.touches[0].clientY] : null }, { passive: true })
 document.addEventListener('touchend', e => {
   if (!touch) return
   const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1]
   touch = null
-  if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && !$('#sheet').open && !$('#detail').open) turnPage(dx < 0 ? 1 : -1)
+  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2.5 && !$('#sheet').open && !$('#detail').open) turnPage(dx < 0 ? 1 : -1)
 }, { passive: true })
 
 /* ---------- vistas ---------- */
@@ -218,7 +224,38 @@ function bindRarity(root, redraw) {
   })
 }
 
+let spOpen = false, spQ = '', lastSets = []
+const sheetOrBinderSets = () => lastSets
+function setPicker(sel, entries) {
+  const list = entries.filter(([k]) => !sel.regions.length || sel.regions.includes(regionOf(k))).sort((a, b) => b[1].date.localeCompare(a[1].date))
+  return `<details class="setpick" ${spOpen ? 'open' : ''}><summary>Expansiones${setCount(sel) ? ` (${setCount(sel)})` : ''}</summary>
+    <div class="checks">${REGIONS.map(([k, n]) => `<label><input type="checkbox" data-reg="${k}" ${sel.regions.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+    <input type="search" data-spq placeholder="Buscar expansión" value="${esc(spQ)}" style="width:100%;margin:8px 0">
+    <div class="checks sets">${list.map(e => { const [k, name] = setLabel(e); return `<label data-n="${esc(fold(name + ' ' + e[1].id))}" ${spQ && !fold(name + ' ' + e[1].id).includes(fold(spQ)) ? 'hidden' : ''}><input type="checkbox" data-set="${esc(k)}" ${sel.sets.includes(k) ? 'checked' : ''}> ${esc(name)}</label>` }).join('')}</div></details>`
+}
+function bindSetPicker(root, sel, entries, redraw) {
+  const box = root.querySelector('.setpick')
+  if (!box) return
+  box.ontoggle = () => { spOpen = box.open }
+  box.querySelectorAll('[data-reg]').forEach(el => el.onchange = () => {
+    sel.regions = el.checked ? [...sel.regions, el.dataset.reg] : sel.regions.filter(r => r !== el.dataset.reg)
+    if (sel.regions.length) sel.sets = sel.sets.filter(k => sel.regions.includes(regionOf(k)))
+    redraw()
+  })
+  box.querySelectorAll('[data-set]').forEach(el => el.onchange = () => {
+    sel.sets = el.checked ? [...sel.sets, el.dataset.set] : sel.sets.filter(k => k !== el.dataset.set)
+    redraw()
+  })
+  box.querySelector('[data-spq]').oninput = e => {
+    spQ = e.target.value
+    box.querySelectorAll('.sets label').forEach(l => l.hidden = !!spQ && !l.dataset.n.includes(fold(spQ)))
+  }
+}
 const setLabel = ([k, s]) => [k, `${s.name} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
+function dexSets() {
+  const keys = state.lang && new Set(CARDS.filter(c => c.langs.includes(state.lang)).map(c => c.sk))
+  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
+}
 function setOptions(lang) {
   const keys = lang && new Set(CARDS.filter(c => c.langs.includes(lang)).map(c => c.sk))
   return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
@@ -232,17 +269,17 @@ const mainSelect = (id, label, values, current) => `<select id="${id}" aria-labe
 function renderDex() {
   $('#filters').innerHTML = `<div class="row">
     <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}${sizeSelect(view)}</div>
-    ${panel([gen, have, state.lang, ptype, form, picked, mset, state.rar.length].filter(Boolean).length, `
+    ${panel([gen, have, state.lang, ptype, form, picked, setCount(mset) && 1, state.rar.length].filter(Boolean).length, `
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
     ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
     ${view === 'dex' ? mainSelect('form', 'Todas las formas', [['0', 'Originales'], ['1', 'De Alola'], ['2', 'De Galar'], ['3', 'De Hisui'], ['4', 'De Paldea']], form) : ''}
     ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}
-    <select id="mset" aria-label="Expansión"><option value="">Todas las expansiones</option>${setOptions(state.lang).map(([k, n]) => `<option value="${esc(k)}" ${mset === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    ${setPicker(mset, dexSets())}
     ${rarityPicker()}`)}`
   bindPanel($('#filters'))
-  $('#mset').onchange = e => { mset = e.target.value; pageNo[view] = 0; renderDex() }
+  bindSetPicker($('#filters'), mset, dexSets(), () => { pageNo[view] = 0; renderDex() })
   bindRarity($('#filters'), () => { pageNo[view] = 0; renderDex() })
   const refilter = () => { pageNo[view] = 0; drawSlots() }
   $('#ptype').onchange = e => { ptype = e.target.value; refilter() }
@@ -251,7 +288,7 @@ function renderDex() {
   $('#q').oninput = e => { query = e.target.value; refilter() }
   $('#gen').onchange = e => { gen = +e.target.value; refilter() }
   $('#have').onchange = e => { have = e.target.value; refilter() }
-  $('#lang').onchange = e => { state.lang = e.target.value; mset = ''; pageNo[view] = 0; save(); renderDex() }
+  $('#lang').onchange = e => { state.lang = e.target.value; mset = { regions: [], sets: [] }; pageNo[view] = 0; save(); renderDex() }
   $('#fa').onclick = () => { state.fa = !state.fa; pageNo[view] = 0; save(); renderDex() }
   drawSlots()
 }
@@ -268,7 +305,7 @@ function slotCard(s) {
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
 function drawSlots() {
   const q = query.trim().toLowerCase()
-  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length && !mset) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
+  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length && !setCount(mset)) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
   const list = all.filter(s => {
     if (gen && (s.d < GENS[gen - 1][0] || s.d > GENS[gen - 1][1])) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
@@ -281,7 +318,7 @@ function drawSlots() {
   const size = sizeOf(view)
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
-  $('#main').innerHTML = list.length ? `${bar}<div class="grid ${size ? 'page p' + size : ''}">${shown.map(s => {
+  $('#main').innerHTML = list.length ? `<div class="grid ${size ? 'page p' + size : ''}">${shown.map(s => {
     const c = slotCard(s)
     const assigned = !!state.chosen[chosenKey(s)]
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(c) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
@@ -291,22 +328,26 @@ function drawSlots() {
 /* ---------- ficha con la lista de cartas ---------- */
 let sheet = null // { title, cards, slot, shown }
 function openSheet(data) {
-  filters = noFilters(); if (data.slot) filters.set = mset; panelOpen = false
+  filters = noFilters(); if (data.slot) { filters.sets = [...mset.sets]; filters.regions = [...mset.regions] } panelOpen = false; spOpen = false; spQ = ''
   sheet = { shown: 60, ...data }
   updateSheet()
   if (!$('#sheet').open) { $('#sheet').showModal(); history.pushState({ sheet: 1 }, '') }
   $('#sheet').scrollTop = 0
 }
 
-const noFilters = () => ({ serie: '', have: '', set: '', illu: '', kind: '', origin: '', max: '' })
+const noFilters = () => ({ serie: '', have: '', sets: [], regions: [], illu: '', kind: '', max: '', type: '', year: '', mark: '', q: '' })
+const MARKS = { fav: c => state.fav[c.id], wish: c => c.id in state.wish, trade: c => state.trade[c.id], dupes: c => qty(c.id) > 1 }
 let filters = noFilters()
 const kind = c => c.name.match(/(VMAX|VSTAR|V-UNION|GX|ex|EX)$/)?.[1] || (/[^A-Za-z]V$/.test(c.name) ? 'V' : 'normal')
 const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.serie || c.set.serie === filters.serie) &&
-  (!filters.set || c.sk === filters.set) &&
+  setHit(c, filters) &&
+  (!filters.type || c.type === filters.type) &&
+  (!filters.year || c.set.date.slice(0, 4) === filters.year) &&
+  (!filters.mark || MARKS[filters.mark](c)) &&
+  (!filters.q || fold(filters.q).split(/[\s/]+/).filter(Boolean).every(w => hayOf(c).includes(w))) &&
   (!filters.illu || c.illu === filters.illu) &&
   (!filters.kind || kind(c) === filters.kind) &&
-  (!filters.origin || !!c.set.asia === (filters.origin === 'asia')) &&
   (!filters.have || !!state.owned[c.id] === (filters.have === 'yes')) &&
   (ignorePrice || !filters.max || prices[c.id]?.low <= +filters.max) &&
   (!state.noImgHide || !noImg.has(c.id)))
@@ -317,16 +358,19 @@ function filterBar(all) {
   const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
   const series = new Map()
   all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
-  const sets = new Map(all.map(c => setLabel([c.sk, c.set])))
-  const active = [...Object.values(filters), state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
-  return `<div class="row filterbar">${faButton()}</div>${panel(active, `
+  const sets = new Map(all.map(c => [c.sk, c.set]))
+  lastSets = [...sets]
+  const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
+  return `<div class="row filterbar"><input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">${faButton()}</div>${panel(active, `
+    ${setPicker(filters, [...sets])}
     ${rarityPicker()}
     ${select('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
-    ${select('set', 'Expansión', [...sets])}
+    ${select('type', 'Tipo', unique(c => c.type).map(k => [k, TYPES[k] || k]))}
     ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
+    ${select('year', 'Año', unique(c => c.set.date.slice(0, 4)).sort().reverse().map(y => [y, y]))}
     ${select('illu', 'Ilustrador', unique(c => c.illu).sort().map(n => [n, n]))}
-    ${select('origin', 'Origen', [['west', 'Occidentales'], ['asia', 'Asiáticas']])}
     ${select('have', 'Tengo y faltan', [['yes', 'Las que tengo'], ['no', 'Me faltan']])}
+    ${select('mark', 'Mis marcas', [['fav', 'Favoritas'], ['wish', 'En wishlist'], ['trade', 'Para cambiar'], ['dupes', 'Repetidas']])}
     ${select('max', 'Cualquier precio', ['1', '2', '5', '10', '20', '50', '100'].map(n => [n, `Hasta ${n} €`]))}
     <select data-f="lang" aria-label="Idioma">${langSelect().replace(/^<select[^>]*>|<\/select>$/g, '')}</select>
     <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>
@@ -335,6 +379,15 @@ function filterBar(all) {
 function bindFilters(root, redraw) {
   bindPanel(root)
   bindRarity(root, redraw)
+  bindSetPicker(root, filters, lastSets, redraw)
+  const q = root.querySelector('[data-f-q]')
+  if (q) q.oninput = () => {
+    filters.q = q.value
+    const pos = q.selectionStart
+    redraw()
+    const again = document.querySelector('[data-f-q]')
+    if (again) { again.focus(); again.setSelectionRange(pos, pos) }
+  }
   root.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
     const key = el.dataset.f
     if (key === 'lang') state.lang = el.value
@@ -343,7 +396,7 @@ function bindFilters(root, redraw) {
     save(); redraw()
   })
   const clear = root.querySelector('[data-f-clear]')
-  if (clear) clear.onclick = () => { filters = noFilters(); state.rar = []; state.lang = ''; state.noImgHide = false; state.fa = false; save(); redraw() }
+  if (clear) clear.onclick = () => { filters = noFilters(); spQ = ''; state.rar = []; state.lang = ''; state.noImgHide = false; state.fa = false; save(); redraw() }
   const fa = root.querySelector('#fa')
   if (fa) fa.onclick = () => { state.fa = !state.fa; save(); redraw() }
 }
@@ -351,7 +404,8 @@ function bindFilters(root, redraw) {
 const sheetCards = () => {
   const list = applyFilters(sheet.cards)
   const price = c => prices[c.id]?.low ?? Infinity
-  return state.sort === 'price' ? [...list].sort((a, b) => price(a) - price(b)) : list
+  const sorts = { price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (prices[b.id]?.low ?? -1) - (prices[a.id]?.low ?? -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
+  return sorts[state.sort] ? [...list].sort(sorts[state.sort]) : list
 }
 const shortPrice = p => !p ? '…' : p.low ? eur(p.low) : '—'
 
@@ -365,7 +419,7 @@ function drawSheet() {
   $('#sheet').innerHTML = `<div class="row"><h2>${esc(sheet.title)}</h2><button data-act="close">Cerrar</button></div>
     ${filterBar(sheet.cards)}
     <div class="row" style="margin-top:8px">
-      <select id="sort"><option value="date">Más antigua primero</option><option value="price" ${state.sort === 'price' ? 'selected' : ''}>Más barata primero</option></select>
+      <select id="sort">${[['date', 'Más antigua primero'], ['new', 'Más reciente primero'], ['price', 'Más barata primero'], ['priceDesc', 'Más cara primero'], ['name', 'Por nombre'], ['number', 'Por número']].map(([v, n]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       ${sheet.slot ? '<button class="primary" data-act="cheap">Elegir la más barata</button>' : ''}
     </div><div class="mut" id="status">${list.length} cartas</div>
     <div class="cgrid">${list.slice(0, sheet.shown).map(cardCell).join('')}</div>
@@ -379,7 +433,7 @@ function drawSheet() {
 async function updateSheet() {
   const mine = sheet
   drawSheet()
-  if (state.sort === 'price' || filters.max) {
+  if (state.sort === 'price' || state.sort === 'priceDesc' || filters.max) {
     await loadAllPrices()
     if (sheet === mine) drawSheet()
   }
@@ -580,7 +634,7 @@ function renderBinders() {
   }
 }
 
-let reorder = false, selPos = null
+let reorder = false, selPos = null, bTools = false
 function moveCard(i) {
   const a = findBinder(binder).cards
   if (selPos === null) { if (a[i]) selPos = i }
@@ -599,10 +653,12 @@ function renderBinder() {
   const all = binderCards(b), cards = applyFilters(all)
   const canSort = manual && cards.length === all.length && size > 0
   if (!canSort) { reorder = false; selPos = null }
-  $('#filters').innerHTML = `<div class="row"><button data-b="back">← Binders</button><b style="flex:1">${esc(b.name)}</b>${sizeSelect(b.id)}</div>
-    <div class="row" style="margin-top:8px">${canSort ? `<button data-b="reorder" class="${reorder ? 'on' : ''}">${reorder ? '✓ Ordenando' : 'Ordenar'}</button><button data-b="page">+ Hoja</button>` : ''}${b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir lista</button>' : ''}${b.builtin ? '' : '<button data-b="delete">Borrar</button>'}</div>
+  $('#filters').innerHTML = `<div class="row"><button data-b="back">← Binders</button><b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</b>${sizeSelect(b.id)}</div>
+    <div class="row" style="margin-top:8px">${canSort ? `<button data-b="reorder" class="${reorder ? 'on' : ''}">${reorder ? '✓ Ordenando' : 'Ordenar'}</button><button data-b="page">+ Hoja</button>` : ''}${b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir</button>' : ''}${b.builtin ? '' : '<button data-b="delete">Borrar</button>'}</div>
+    <details class="filters" style="margin-top:8px" ${bTools ? 'open' : ''}><summary>${manual ? 'Añadir, buscar y filtrar' : 'Buscar y filtrar'}</summary>
     ${manual ? '<div class="row" style="margin-top:8px"><input id="find" type="search" placeholder="Buscar carta para añadir (nombre)"></div>' : ''}
-    ${filterBar(all)}`
+    ${filterBar(all)}</details>`
+  $('#filters').querySelector('details').ontoggle = e => { bTools = e.target.open }
   bindFilters($('#filters'), () => { limit = 120; pageNo[b.id] = 0; renderBinder() })
   $('#count').textContent = `${cards.filter(c => state.owned[c.id]).length} / ${cards.length}`
   const colored = c => manual || b.builtin || state.owned[c.id]
@@ -616,7 +672,7 @@ function renderBinder() {
   const empty = `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : b.builtin ? 'Todavía no hay nada aquí. Márcalo desde el detalle de una carta.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
   if (size) {
     const bar = pageBar(b.id, items.length, size), p = pageNo[b.id]
-    $('#main').innerHTML = `${bar}<div class="grid page p${size}">${items.slice(p * size, (p + 1) * size).map((c, j) => tile(c, p * size + j)).join('')}</div>${bar}${all.length && cards.length ? '' : empty}`
+    $('#main').innerHTML = `<div class="grid page p${size}">${items.slice(p * size, (p + 1) * size).map((c, j) => tile(c, p * size + j)).join('')}</div>${bar}${all.length && cards.length ? '' : empty}`
   } else {
     $('#main').innerHTML = cards.length ? `<div class="grid">${cards.slice(0, limit).map(tile).join('')}</div>
       ${cards.length > limit ? '<button class="more" data-b="more">Ver más</button>' : ''}` : empty

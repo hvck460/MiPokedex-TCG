@@ -14,7 +14,6 @@ applyTheme()
 
 /* ---------- búsqueda ---------- */
 let sq = '', sOwn = false, searchLimit = 90, hay = null
-const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 function buildHay() {
   hay = CARDS.map(c => fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.id, c.illu, c.localId, c.rarity].join(' ')))
 }

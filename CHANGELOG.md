@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.7.1
+- Buscador de texto al elegir carta y en los binders; nuevos filtros (tipo, año, mis marcas) y más ordenaciones.
+- Expansiones por región (internacional, japonés, chino) y selección múltiple con OR, también en la Pokédex.
+- Binders en móvil: cabecera compacta (buscar/filtrar plegado), paginador fijo abajo, swipe solo horizontal claro y desactivado al reordenar.
+
 ## 1.7
 - Hojas de 9 o 12 huecos en Pokédex, Megas y binders; reordenar y añadir hojas en los binders a mano.
 - Cantidad, estado, idioma, notas, favoritas, wishlist con aviso y lista para cambios.
