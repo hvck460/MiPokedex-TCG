@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 
 const db = process.argv[2], ptdir = process.argv[3], out = process.argv[4] || 'catalog.json'
 
@@ -116,6 +118,26 @@ function formsOf(name, dex, type, setId, localId) {
   })
 }
 
+// Fuentes en chino. Si no se indican con TC_DIR y CHS_JSON, se descargan solas
+function tcFolder() {
+  if (process.env.TC_DIR) return process.env.TC_DIR
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-'))
+  const git = (...a) => execFileSync('git', a, { stdio: 'inherit' })
+  git('clone', '-q', '--depth', '1', '--filter=blob:none', '--sparse', 'https://github.com/type-null/PTCG-database', dir)
+  git('-C', dir, 'sparse-checkout', 'set', 'data_tc')
+  return path.join(dir, 'data_tc')
+}
+const tc = [...(function* all(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) yield* all(p)
+    else if (p.endsWith('.json')) yield json(p)
+  }
+})(tcFolder())]
+const chs = process.env.CHS_JSON ? json(process.env.CHS_JSON)
+  : await (await fetch('https://raw.githubusercontent.com/duanxr/PTCG-CHS-Datasets/main/ptcg_chs_infos.json')).json()
+if (tc.length < 10000 || chs.collections.length < 100) throw new Error('Las fuentes en chino han cambiado')
+
 const sets = {}, cards = [], names = {}
 let errors = 0
 // Muchas cartas secretas (sobre todo asiáticas) vienen sin dexId: se identifican por el nombre
@@ -132,6 +154,10 @@ for (const root of ['data', 'data-asia'])
       byName.set(bare(n), votes)
     }
   }
+const addName = (n, d) => { const v = byName.get(bare(n)) || {}; v[d] = (v[d] || 0) + 1; byName.set(bare(n), v) }
+for (const c of tc) if (/^\d+$/.test(c.pokedex_number || '') && !/[&＆]/.test(c.name)) addName(c.name, Number(c.pokedex_number))
+for (const col of chs.collections) for (const c of col.cards)
+  if (/^\d+$/.test(c.details.pokedexCode || '') && !/[&＆]/.test(c.name)) addName(c.name, Number(c.details.pokedexCode))
 function guessDex(c) {
   if (c.category && c.category !== 'Pokemon') return []
   for (const n of Object.values(c.name)) {
@@ -161,7 +187,7 @@ for (const root of ['data', 'data-asia']) {
     const sk = (asia ? 'a:' : 'w:') + set.id
     const date = typeof set.releaseDate === 'string' ? set.releaseDate
       : Object.values(set.releaseDate || {}).sort()[0] || ''
-    sets[sk] ||= { id: set.id, serie, asia, date, cm: set.thirdParty?.cardmarket || 0,
+    sets[sk] ||= { id: set.id, serie, asia, date, cm: set.thirdParty?.cardmarket || 0, en: set.name.en || '',
       name: set.name.es || set.name.en || set.name.ja || set.name['zh-tw'] || Object.values(set.name)[0] }
 
     const name = c.name.en || c.name.es || c.name.ja || Object.values(c.name)[0]
@@ -172,6 +198,7 @@ for (const root of ['data', 'data-asia']) {
       ...(Array.isArray(c.variants) ? c.variants.map(v => v.thirdParty?.[list]) : []),
     ].filter(Boolean))]
     const localId = path.basename(file, '.ts'), type = (c.types || [])[0] || ''
+    dex = dex.filter(d => d >= 1 && d <= 1025)
     const forms = formsOf(name, dex, type, set.id, localId)
     cards.push([sk, localId, name, forms, Object.keys(c.name), c.illustrator || '', type, c.rarity || '',
       products('cardmarket'), products('tcgplayer')[0] || 0])
@@ -186,6 +213,86 @@ for (const root of ['data', 'data-asia']) {
     }
   }
 }
+// ---------- chino ----------
+const asiaSets = new Map(Object.entries(sets).filter(([k]) => k.startsWith('a:')).map(([, s]) => [s.id.toLowerCase(), s]))
+const asiaCards = new Map(cards.filter(c => c[0].startsWith('a:')).map(c => [c[0].slice(2).toLowerCase() + '|' + num(c[1]), c]))
+const zhSeen = new Set()
+// Fechas de las expansiones que la base aún no tiene con cartas (p. ej. las chinas de Sol y Luna)
+const setDates = new Map()
+for (const serie of fs.readdirSync(path.join(db, 'data-asia'), { withFileTypes: true })) {
+  if (!serie.isDirectory()) continue
+  for (const f of fs.readdirSync(path.join(db, 'data-asia', serie.name))) {
+    if (!f.endsWith('.ts')) continue
+    let s
+    try { s = read(path.join(db, 'data-asia', serie.name, f)) } catch { continue }
+    const d = typeof s?.releaseDate === 'string' ? s.releaseDate : Object.values(s?.releaseDate || {}).sort()[0]
+    if (s?.id && d) setDates.set(s.id.toLowerCase(), d)
+  }
+}
+// La fuente en chino añade a veces «F» u «out» al código de la expansión
+function tcSet(name) {
+  const id = name.trim(), short = id.replace(/\s*(F|out)$/, '')
+  return !setDates.has(id.toLowerCase()) && setDates.has(short.toLowerCase()) ? short : id
+}
+function addZh({ lang, setId, setName, date, serie, localId, total, name, pokemon, dex, type, rarity, illu, image }) {
+  const key = setId.toLowerCase() + '|' + num(localId)
+  if (zhSeen.has(lang + key)) return
+  zhSeen.add(lang + key)
+  const base = asiaCards.get(key)
+  if (base && !base[4].includes('ja')) { // solo existía en chino: se conserva su ficha y se le pone la imagen
+    base[11] = image
+    if (!base[4].includes(lang)) base[4].push(lang)
+    return
+  }
+  if (base) base[4] = base[4].filter(l => l !== lang)
+  const sk = (lang === 'zh-tw' ? 't:' : 'c:') + setId
+  sets[sk] ||= { id: setId, serie, asia: 1, date, cm: 0, name: `${setName} [${setId}]` }
+  if (pokemon && !dex.length)
+    dex = name.split(/[&＆]/).flatMap(part => guessDex({ name: { x: part } }))
+  dex = pokemon ? [...new Set(dex.filter(d => d >= 1 && d <= 1025))] : []
+  if (pokemon && !dex.length) dex = guessDex({ name: { x: name } })
+  rarity ||= base?.[7] || ''
+  const official = Number(total) || 0
+  const fa = base?.[10] || fullArt({ set: { id: setId, cardCount: { official } }, rarity }, name, localId, date, null)
+  dex = dex.filter(d => d >= 1 && d <= 1025)
+  cards.push([sk, localId, name, formsOf(name, dex, type, setId, localId), [lang], illu, type, rarity, [], 0, fa, image])
+}
+const serieOf = id => asiaSets.get(id.toLowerCase())?.serie ||
+  (/^(AC|AS|SM)/.test(id) ? 'SM' : /^(SV|CSV|CBB|151)/.test(id) ? 'SV' : /^(S|CS)/.test(id) ? 'S' : 'M')
+for (const c of tc) {
+  const image = c.img?.match(/card-img\/(tw\w+)\.png/)?.[1]
+  if (!c.name || !c.set_name || !c.number) continue
+  const setId = tcSet(c.set_name)
+  addZh({ lang: 'zh-tw', setId, setName: c.set_full_name || c.set_name,
+    date: asiaSets.get(setId.toLowerCase())?.date || setDates.get(setId.toLowerCase()) || '', serie: serieOf(setId),
+    localId: String(c.number), total: c.set_total, name: c.name.trim(), pokemon: c.card_type === 'Pokémon',
+    dex: (String(c.pokedex_number || '').match(/\d+/g) || []).map(Number), type: c.types?.[0] || '',
+    rarity: '', illu: c.author?.[0] || '', image: image ? 'tc:' + image : '' })
+}
+const SC_TYPE = { 草: 'Grass', 火: 'Fire', 水: 'Water', 雷: 'Lightning', 超: 'Psychic', 斗: 'Fighting', 恶: 'Darkness', 钢: 'Metal', 龙: 'Dragon', 妖: 'Fairy', 无色: 'Colorless' }
+const SC_RARITY = { C: 'Common', U: 'Uncommon', R: 'Rare', RR: 'Double rare', RRR: 'Triple Rare', AR: 'Illustration rare',
+  SAR: 'Special illustration rare', SR: 'Ultra Rare', UR: 'Hyper rare', HR: 'Hyper rare', S: 'Shiny rare', SSR: 'Shiny Ultra Rare',
+  ACE: 'ACE SPEC Rare', CHR: 'Character Rare', CSR: 'Character Super Rare', A: 'Amazing Rare', K: 'Radiant Rare', PR: 'Promo',
+  BWR: 'Black White Rare', FUR: 'Futuristic Rare' }
+const attr = Object.fromEntries(chs.dict.attribute.map(a => [a.dictCode, SC_TYPE[a.dictValue] || '']))
+const marks = c => (String(c.details.rarityText).match(/[★●◆✦✧◇]/g) || []).length
+for (const col of chs.collections) {
+  if (/Coin$/i.test(col.commodityCode) && chs.collections.some(o => o.commodityCode === col.commodityCode.replace(/_?Coin$/i, 'C'))) continue
+  for (const c of [...col.cards].sort((a, b) => marks(a) - marks(b))) { // sin patrón especial primero
+    const t = c.details, [number, total] = String(t.collectionNumber || '').split('/')
+    if (!number) continue
+    const setId = col.commodityCode.trim().replace(/^151C\d$/, '151C') // los sobres de 151 repiten la misma lista
+    addZh({ lang: 'zh-cn', setId, setName: col.name.trim(), date: col.salesDate || '', serie: serieOf(setId),
+      localId: number.trim(), total, name: c.name.trim(), pokemon: t.cardTypeText === '宝可梦',
+      dex: (String(t.pokedexCode || '').match(/\d+/g) || []).map(Number).filter(Boolean), type: attr[t.attribute] || '',
+      rarity: SC_RARITY[String(t.rarityText).replace(/[★●◆✦✧◇\s]/g, '')] || '',
+      illu: t.illustratorName?.[0] || '', image: 'sc:' + c.image.replace(/^img\/|\.png$/g, '') })
+  }
+}
+
+// El chino simplificado tiene expansiones propias: se quita la etiqueta de las fichas japonesas
+for (const c of cards) if (c[0].startsWith('a:') && c[4].includes('ja')) c[4] = c[4].filter(l => l !== 'zh-cn')
+
 const dexNames = Object.fromEntries(Object.entries(names).map(([d, m]) =>
   [d, Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]]))
 if (cards.length < 20000) throw new Error(`Solo ${cards.length} cartas: algo ha cambiado en la base`)

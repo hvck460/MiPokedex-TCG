@@ -1,5 +1,16 @@
 # Cambios
 
+## 1.7
+- Hojas de 9 o 12 huecos en Pokédex, Megas y binders; reordenar y añadir hojas en los binders a mano.
+- Cantidad, estado, idioma, notas, favoritas, wishlist con aviso y lista para cambios.
+- Pestañas Buscar y Stats; temas y color; CSV, alta por código y copias internas.
+
+## 1.6
+- Precios de CardTrader (con token propio) y Worker opcional en tools/cardtrader-worker.js.
+
+## 1.5
+- Catálogo en chino tradicional y simplificado; filtro por expansión en Pokédex y Megas; idioma en los binders por expansión.
+
 ## 1.4
 - Cartas sin número de Pokédex identificadas por nombre; rarezas con selección múltiple; asignadas en color y ✓ en las que tienes; precio bajo cada tienda.
 

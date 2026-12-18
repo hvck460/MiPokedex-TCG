@@ -1,9 +1,9 @@
 'use strict'
-const VERSION = '1.4'
-const NEWS = ['Recuperadas miles de cartas secretas, sobre todo asiáticas, que no aparecían en su Pokémon.',
-  'Puedes marcar varias rarezas a la vez: se muestran las que sean de cualquiera de ellas.',
-  'En Pokédex y Megas, en color las cartas asignadas y con ✓ las que ya tienes.',
-  'En el detalle, el precio de cada tienda aparece bajo su botón.']
+const VERSION = '1.7'
+const NEWS = ['Binders y Pokédex por hojas de 9 o 12 huecos, a tu elección; en los tuyos puedes reordenar y añadir hojas.',
+  'Cantidades, estado e idioma de cada carta, notas, favoritas, wishlist con aviso de precio y lista para cambios.',
+  'Nueva pestaña Buscar y otra de estadísticas con el valor de tu colección.',
+  'Temas claro y oscuro con color a elegir, exportación a CSV, alta rápida por código y copias internas.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -14,24 +14,25 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
-const emptyState = () => ({ owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
+const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
 let prices = load('mpdx-prices', {})
 const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
 
 let DB, CARDS = [], BYID = new Map(), SLOTS = { dex: [], mega: [] }
 let view = 'dex', binder = null, query = '', gen = 0, have = '', limit = 120
-let ptype = '', form = '', picked = ''
+let ptype = '', form = '', picked = '', mset = ''
 
 async function init() {
   DB = await (await fetch('catalog.json')).json()
   CARDS = DB.cards.map(([sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt]) =>
     ({ id: sk + '|' + localId, set: DB.sets[sk], sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt }))
-  CARDS.sort((a, b) => a.set.date.localeCompare(b.set.date) || a.set.asia - b.set.asia || a.sk.localeCompare(b.sk) || a.localId.localeCompare(b.localId, undefined, { numeric: true }))
-  CARDS.forEach(c => BYID.set(c.id, c))
+  CARDS.sort((a, b) => (a.set.date || '9999').localeCompare(b.set.date || '9999') || a.set.asia - b.set.asia || a.sk.localeCompare(b.sk) || a.localId.localeCompare(b.localId, undefined, { numeric: true }))
+  CARDS.forEach((c, i) => { BYID.set(c.id, c); c.i = i })
   buildSlots()
   render()
   if (state.seen !== VERSION) showNews()
+  startBackground()
 }
 
 function buildSlots() {
@@ -60,21 +61,26 @@ const isEx = c => /([ -]|[^A-Za-z ])(ex|EX)$/.test(c.name)
 const isFull = c => (state.faFix[c.id] ?? (c.fa || (state.exFull && isEx(c)) ? 1 : 0)) === 1
 const rarity = c => c.rarity && c.rarity !== 'None' ? c.rarity : 'Sin rareza'
 const inRarity = c => !state.rar.length || state.rar.includes(rarity(c))
+const inSet = c => !mset || c.sk === mset
 const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
 const chosenKey = s => state.fa ? s.key + '|fa' : s.key
+const qty = id => +state.owned[id] || 0
+const COND = [['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']]
 const num = d => '#' + String(d).padStart(4, '0')
 
 /* ---------- imágenes, precios y enlaces ---------- */
-function images(c) {
-  const pref = c.set.asia ? ['ja', 'zh-tw', 'zh-cn'] : [state.lang, 'en', 'es']
+function images(c, want = state.lang) {
+  if (c.pt.startsWith('tc:')) return [`https://asia.pokemon-card.com/tw/card-img/${c.pt.slice(3)}.png`]
+  if (c.pt.startsWith('sc:')) return [`https://raw.githubusercontent.com/duanxr/PTCG-CHS-Datasets/main/img/${c.pt.slice(3)}.png`]
+  const pref = c.set.asia ? [want, 'ja', 'zh-tw', 'zh-cn'] : [want, 'en', 'es']
   const langs = [...new Set([...pref, ...c.langs])].filter(l => c.langs.includes(l))
   const urls = langs.slice(0, 3).map(l => `https://assets.tcgdex.net/${l}/${c.set.serie}/${c.set.id}/${c.localId}/low.webp`)
-  if (c.pt) urls.splice(1, 0, `https://images.pokemontcg.io/${c.pt}.png`)
+  if (c.pt && !(want && want !== 'en')) urls.splice(1, 0, `https://images.pokemontcg.io/${c.pt}.png`)
   if (c.tcg) urls.push(`https://product-images.tcgplayer.com/fit-in/437x437/${c.tcg}.jpg`, `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_200w.jpg`)
   return urls.map(encodeURI)
 }
-const img = c => {
-  const [first, ...rest] = images(c)
+const img = (c, lang) => {
+  const [first, ...rest] = images(c, lang || undefined)
   return `<img loading="lazy" alt="${esc(c.name)}" data-id="${esc(c.id)}" src="${first}" data-next="${rest.join(' ')}">`
 }
 document.addEventListener('error', e => {
@@ -117,6 +123,7 @@ function getPrice(c) {
   const hit = prices[c.id]
   if (hit && Date.now() - hit.at < DAY) return Promise.resolve(hit)
   if (pending.has(c.id)) return pending.get(c.id)
+  if (/^[tc]:/.test(c.sk)) return Promise.resolve(prices[c.id] = { at: Date.now() })
   const lang = c.set.asia ? (c.langs.includes('ja') ? 'ja' : c.langs[0]) : (c.langs.includes('en') ? 'en' : c.langs[0])
   const p = fetch(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(c.set.id + '-' + c.localId)}`)
     .then(async r => {
@@ -146,11 +153,45 @@ function cmLink(c) {
   return `https://www.cardmarket.com/es/Pokemon/Products/Search?${set}searchString=${encodeURIComponent(name)}`
 }
 
+/* ---------- hojas de 9 o 12 huecos ---------- */
+const pageNo = {}
+const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
+const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hojas de 9'], [12, 'Hojas de 12']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+function pageBar(key, total, size) {
+  const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(pageNo[key] || 0, pages - 1)
+  pageNo[key] = p
+  return `<div class="pager" data-pager="${esc(key)}"><button data-pg="-1" ${p ? '' : 'disabled'} aria-label="Página anterior">‹</button>
+    <select data-pgsel aria-label="Página">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${i === p ? 'selected' : ''}>Hoja ${i + 1} de ${pages}</option>`).join('')}</select>
+    <button data-pg="1" ${p < pages - 1 ? '' : 'disabled'} aria-label="Página siguiente">›</button></div>`
+}
+const redraw = () => (view === 'dex' || view === 'mega') && !binder ? drawSlots() : view === 'search' ? drawSearch() : renderBinder()
+document.addEventListener('change', e => {
+  const el = e.target
+  if (el.dataset.size !== undefined) { state.sizes[el.dataset.size] = +el.value; pageNo[el.dataset.size] = 0; save(); redraw() }
+  else if (el.matches?.('[data-pgsel]')) { pageNo[el.closest('[data-pager]').dataset.pager] = +el.value; redraw(); scrollTo(0, 0) }
+})
+function turnPage(d) {
+  const key = binder || view, bar = document.querySelector('[data-pager]')
+  if (!bar) return
+  const btn = bar.querySelector(`[data-pg="${d}"]`)
+  if (btn && !btn.disabled) { pageNo[key] += d; redraw(); scrollTo(0, 0) }
+}
+let touch = null
+document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('#main') ? [e.touches[0].clientX, e.touches[0].clientY] : null }, { passive: true })
+document.addEventListener('touchend', e => {
+  if (!touch) return
+  const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1]
+  touch = null
+  if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && !$('#sheet').open && !$('#detail').open) turnPage(dx < 0 ? 1 : -1)
+}, { passive: true })
+
 /* ---------- vistas ---------- */
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('sel', b.dataset.view === view))
   $('#count').textContent = ''
   if (view === 'settings') return renderSettings()
+  if (view === 'search') return renderSearch()
+  if (view === 'stats') return renderStats()
   if (view === 'binders') return binder ? renderBinder() : renderBinders()
   renderDex()
 }
@@ -177,31 +218,41 @@ function bindRarity(root, redraw) {
   })
 }
 
+const setLabel = ([k, s]) => [k, `${s.name} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
+function setOptions(lang) {
+  const keys = lang && new Set(CARDS.filter(c => c.langs.includes(lang)).map(c => c.sk))
+  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
+    .sort((a, b) => b[1].date.localeCompare(a[1].date)).map(setLabel)
+}
+
 const faButton = () => `<button id="fa" class="${state.fa ? 'on' : ''}" aria-pressed="${state.fa}">${state.fa ? '✓ ' : ''}Full art</button>`
 
 const mainSelect = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 
 function renderDex() {
   $('#filters').innerHTML = `<div class="row">
-    <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}</div>
-    ${panel([gen, have, state.lang, ptype, form, picked, state.rar.length].filter(Boolean).length, `
+    <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}${sizeSelect(view)}</div>
+    ${panel([gen, have, state.lang, ptype, form, picked, mset, state.rar.length].filter(Boolean).length, `
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
     ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
     ${view === 'dex' ? mainSelect('form', 'Todas las formas', [['0', 'Originales'], ['1', 'De Alola'], ['2', 'De Galar'], ['3', 'De Hisui'], ['4', 'De Paldea']], form) : ''}
     ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}
+    <select id="mset" aria-label="Expansión"><option value="">Todas las expansiones</option>${setOptions(state.lang).map(([k, n]) => `<option value="${esc(k)}" ${mset === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
     ${rarityPicker()}`)}`
   bindPanel($('#filters'))
-  bindRarity($('#filters'), renderDex)
-  $('#ptype').onchange = e => { ptype = e.target.value; drawSlots() }
-  $('#picked').onchange = e => { picked = e.target.value; drawSlots() }
-  if ($('#form')) $('#form').onchange = e => { form = e.target.value; drawSlots() }
-  $('#q').oninput = e => { query = e.target.value; drawSlots() }
-  $('#gen').onchange = e => { gen = +e.target.value; drawSlots() }
-  $('#have').onchange = e => { have = e.target.value; drawSlots() }
-  $('#lang').onchange = e => { state.lang = e.target.value; save(); drawSlots() }
-  $('#fa').onclick = () => { state.fa = !state.fa; save(); renderDex() }
+  $('#mset').onchange = e => { mset = e.target.value; pageNo[view] = 0; renderDex() }
+  bindRarity($('#filters'), () => { pageNo[view] = 0; renderDex() })
+  const refilter = () => { pageNo[view] = 0; drawSlots() }
+  $('#ptype').onchange = e => { ptype = e.target.value; refilter() }
+  $('#picked').onchange = e => { picked = e.target.value; refilter() }
+  if ($('#form')) $('#form').onchange = e => { form = e.target.value; refilter() }
+  $('#q').oninput = e => { query = e.target.value; refilter() }
+  $('#gen').onchange = e => { gen = +e.target.value; refilter() }
+  $('#have').onchange = e => { have = e.target.value; refilter() }
+  $('#lang').onchange = e => { state.lang = e.target.value; mset = ''; pageNo[view] = 0; save(); renderDex() }
+  $('#fa').onclick = () => { state.fa = !state.fa; pageNo[view] = 0; save(); renderDex() }
   drawSlots()
 }
 
@@ -209,14 +260,15 @@ const slotOwned = s => s.cards.some(c => state.owned[c.id] && (!state.fa || isFu
 function slotCard(s) {
   const mine = BYID.get(state.chosen[chosenKey(s)]) || s.cards.find(c => state.owned[c.id] && (!state.fa || isFull(c)))
   if (mine) return mine
-  const ok = s.cards.filter(c => passes(c) && !noImg.has(c.id))
-  return ok.find(c => c.pt) || ok.find(c => !c.set.asia) || ok[0] || s.cards.find(passes)
+  const fits = c => inSet(c) && passes(c)
+  const ok = s.cards.filter(c => fits(c) && !noImg.has(c.id))
+  return ok.find(c => c.pt && !c.set.asia) || ok.find(c => !c.set.asia) || ok[0] || s.cards.find(fits)
 }
 
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
 function drawSlots() {
   const q = query.trim().toLowerCase()
-  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length) || s.cards.some(c => inRarity(c) && (!state.fa || isFull(c))))
+  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length && !mset) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
   const list = all.filter(s => {
     if (gen && (s.d < GENS[gen - 1][0] || s.d > GENS[gen - 1][1])) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
@@ -226,17 +278,20 @@ function drawSlots() {
     return !have || slotOwned(s) === (have === 'yes')
   })
   $('#count').textContent = `${all.filter(slotOwned).length} / ${all.length}`
-  $('#main').innerHTML = list.length ? `<div class="grid">${list.map(s => {
+  const size = sizeOf(view)
+  const bar = size && list.length ? pageBar(view, list.length, size) : ''
+  const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
+  $('#main').innerHTML = list.length ? `${bar}<div class="grid ${size ? 'page p' + size : ''}">${shown.map(s => {
     const c = slotCard(s)
     const assigned = !!state.chosen[chosenKey(s)]
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(c) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
-  }).join('')}</div>` : '<p class="empty">No hay nada con esos filtros.</p>'
+  }).join('')}</div>${bar}` : '<p class="empty">No hay nada con esos filtros.</p>'
 }
 
 /* ---------- ficha con la lista de cartas ---------- */
 let sheet = null // { title, cards, slot, shown }
 function openSheet(data) {
-  filters = noFilters(); panelOpen = false
+  filters = noFilters(); if (data.slot) filters.set = mset; panelOpen = false
   sheet = { shown: 60, ...data }
   updateSheet()
   if (!$('#sheet').open) { $('#sheet').showModal(); history.pushState({ sheet: 1 }, '') }
@@ -262,7 +317,7 @@ function filterBar(all) {
   const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
   const series = new Map()
   all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
-  const sets = new Map(all.map(c => [c.sk, `${c.set.name} (${c.set.date.slice(0, 4)})`]))
+  const sets = new Map(all.map(c => setLabel([c.sk, c.set])))
   const active = [...Object.values(filters), state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
   return `<div class="row filterbar">${faButton()}</div>${panel(active, `
     ${rarityPicker()}
@@ -353,23 +408,35 @@ function openDetail(card, slot, fromBinder) {
   $('#detail').showModal()
   history.pushState({ sheet: 1 }, '')
   $('#detail').scrollTop = 0
-  getPrice(card).then(() => { if (detail?.card === card && $('#detail').open) drawDetail() })
+  getPrice(card).then(() => { if (detail?.card === card && $('#detail').open && document.activeElement?.tagName !== 'TEXTAREA') drawDetail() })
 }
 function drawDetail() {
-  const { card: c, slot: s, binder: b } = detail, p = prices[c.id]
-  const chosen = s && state.chosen[chosenKey(s)] === c.id
+  const { card: c, slot: s, binder: b } = detail, p = prices[c.id], id = c.id, n = qty(id)
+  const chosen = s && state.chosen[chosenKey(s)] === id
+  const flag = (on, text) => (on ? '✓ ' : '') + text
+  const copy = !n ? '' : `<div class="box mine"><div class="row"><span style="flex:1">Copias</span><button data-act="minus" aria-label="Una menos">−</button><b>${n}</b><button data-act="plus" aria-label="Una más">+</button></div>
+      <div class="row" style="margin-top:8px"><select data-oc="cond" aria-label="Estado">${COND.map(([k, v]) => `<option value="${k}" ${(state.cond[id] || 'NM') === k ? 'selected' : ''}>${k} · ${v}</option>`).join('')}</select>
+      <select data-oc="lang" aria-label="Idioma de mi copia"><option value="">Idioma sin indicar</option>${Object.entries(LANGS).map(([k, [name]]) => `<option value="${k}" ${state.olang[id] === k ? 'selected' : ''}>${name}</option>`).join('')}</select></div></div>`
   $('#detail').innerHTML = `<div class="row"><h2>${esc(c.name)}</h2><button data-act="close">Cerrar</button></div>
-    <div class="big pic">${img(c)}</div>
-    <div class="mut">${esc(c.set.name)} · ${esc(c.localId)} · ${c.set.date.slice(0, 4)}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
-    <div class="actions" data-card="${esc(c.id)}">
-      <button data-act="own" class="${state.owned[c.id] ? 'on' : ''}">${state.owned[c.id] ? '✓ La tengo' : 'La tengo'}</button>
+    <div class="big pic">${img(c, b?.lang)}</div>
+    <div class="mut">${esc(c.set.name)} · ${esc(c.localId)}${c.set.date ? ' · ' + c.set.date.slice(0, 4) : ''}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
+    ${copy}
+    <div class="actions" data-card="${esc(id)}">
+      <button data-act="own" class="${n ? 'on' : ''}">${n ? '✓ La tengo' : 'La tengo'}</button>
       ${s ? `<button data-act="pick" class="${chosen ? 'on' : ''}">${chosen ? '★ En el binder' : 'Elegir'}</button>` : ''}
       <button data-act="add">+ Binder</button>
       <button data-act="fa" class="${isFull(c) ? 'on' : ''}">${isFull(c) ? '✓ Es full art' : 'No es full art'}</button>
+      <button data-act="fav" class="${state.fav[id] ? 'on' : ''}">${flag(state.fav[id], 'Favorita')}</button>
+      <button data-act="wish" class="${id in state.wish ? 'on' : ''}">${flag(id in state.wish, 'Wishlist')}</button>
+      ${n ? `<button data-act="trade" class="${state.trade[id] ? 'on' : ''}">${flag(state.trade[id], 'Para cambiar')}</button>` : ''}
       <a class="btn" target="_blank" rel="noopener" href="${cmLink(c)}">Cardmarket<span class="price">${priceText(p)}</span></a>
       ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer<span class="price">${!p ? '…' : p.usd ? '$' + p.usd.toFixed(2) : 'Sin precio'}</span></a>` : ''}
+      ${ctButton()}
       ${b ? '<button data-act="remove">Quitar de este binder</button>' : ''}
-    </div>`
+    </div>
+    ${id in state.wish ? `<label class="box mine">Avisarme cuando baje de (€)<input data-wishmax type="number" min="0" step="0.5" inputmode="decimal" value="${state.wish[id] || ''}" placeholder="Sin aviso"></label>` : ''}
+    <textarea data-note rows="3" placeholder="Notas de esta carta">${esc(state.notes[id] || '')}</textarea>`
+  ctFill(c, b?.lang || state.lang)
 }
 const closeSheet = () => history.back()
 addEventListener('popstate', () => {
@@ -400,16 +467,36 @@ $('#sheet').addEventListener('click', async e => {
 $('#detail').addEventListener('click', e => {
   const el = e.target.closest('[data-act]')
   if (!el) return
-  const act = el.dataset.act, id = detail.card.id
+  const act = el.dataset.act, c = detail.card, id = c.id, toggle = (map, v = 1) => map[id] === undefined ? map[id] = v : delete map[id]
   if (act === 'close') return closeSheet()
   if (act === 'add') return addToBinder(id, el)
-  if (act === 'own') { state.owned[id] ? delete state.owned[id] : state.owned[id] = 1 }
+  const first = () => { if (!state.olang[id]) state.olang[id] = c.langs.includes(state.lang) ? state.lang : c.langs.length === 1 ? c.langs[0] : '' }
+  if (act === 'own') { if (qty(id)) { delete state.owned[id]; delete state.trade[id] } else { state.owned[id] = 1; first() } }
+  if (act === 'plus') { state.owned[id] = qty(id) + 1 }
+  if (act === 'minus') { if (qty(id) > 1) state.owned[id]--; else { delete state.owned[id]; delete state.trade[id] } }
   if (act === 'pick') { const k = chosenKey(detail.slot); state.chosen[k] === id ? delete state.chosen[k] : state.chosen[k] = id }
-  if (act === 'fa') state.faFix[id] = isFull(detail.card) ? 0 : 1
-  if (act === 'remove') detail.binder.cards = detail.binder.cards.filter(x => x !== id)
+  if (act === 'fa') state.faFix[id] = isFull(c) ? 0 : 1
+  if (act === 'fav') toggle(state.fav)
+  if (act === 'wish') toggle(state.wish, 0)
+  if (act === 'trade') toggle(state.trade)
+  if (act === 'remove') { const i = detail.binder.cards.indexOf(id); if (i >= 0) detail.binder.cards[i] = null }
   save()
   if (act === 'remove') return closeSheet()
   drawDetail()
+})
+$('#detail').addEventListener('change', e => {
+  const el = e.target, id = detail.card.id
+  if (el.dataset.oc === 'cond') state.cond[id] = el.value
+  else if (el.dataset.oc === 'lang') state.olang[id] = el.value
+  else if (el.dataset.wishmax !== undefined) state.wish[id] = Math.max(0, +el.value || 0)
+  else return
+  save()
+})
+$('#detail').addEventListener('input', e => {
+  if (e.target.dataset.note === undefined) return
+  const id = detail.card.id, v = e.target.value
+  v.trim() ? state.notes[id] = v : delete state.notes[id]
+  save()
 })
 
 function addToBinder(id, button) {
@@ -425,7 +512,7 @@ function addToBinder(id, button) {
   sel.onchange = () => {
     const b = manual.find(x => x.id === sel.value)
     if (!b) return
-    if (!b.cards.includes(id)) b.cards.push(id)
+    if (!b.cards.includes(id)) { const hole = b.cards.indexOf(null); hole >= 0 ? b.cards[hole] = id : b.cards.push(id) }
     save()
     sel.replaceWith(Object.assign(document.createElement('span'), { textContent: '✓ Añadida', className: 'mut' }))
   }
@@ -433,20 +520,28 @@ function addToBinder(id, button) {
 }
 
 /* ---------- binders propios ---------- */
-const BINDER_TYPES = { manual: 'A mano', pokemon: 'Por Pokémon', type: 'Por tipo', set: 'Por expansión', illu: 'Por ilustrador' }
-function options(type) {
+const BINDER_TYPES = { manual: 'A mano', pokemon: 'Por Pokémon', type: 'Por tipo', set: 'Por expansión', illu: 'Por ilustrador', fav: 'Automático', wish: 'Automático', dupes: 'Automático', trade: 'Automático' }
+const BUILTIN = [{ id: 'fav', name: 'Favoritas', type: 'fav' }, { id: 'wish', name: 'Wishlist', type: 'wish' },
+  { id: 'dupes', name: 'Repetidas', type: 'dupes' }, { id: 'trade', name: 'Para cambiar', type: 'trade' }].map(b => ({ ...b, builtin: true }))
+const findBinder = id => state.binders.find(x => x.id === id) || BUILTIN.find(x => x.id === id)
+function options(type, lang) {
   if (type === 'pokemon') return Object.entries(DB.dexNames).map(([d, n]) => [d, `${num(d)} ${n}`])
   if (type === 'type') return Object.entries(TYPES)
-  if (type === 'set') return Object.entries(DB.sets).filter(([, s]) => s.serie !== 'tcgp').sort((a, b) => a[1].date.localeCompare(b[1].date)).map(([k, s]) => [k, `${s.name} (${s.date.slice(0, 4)}${s.asia ? ', asiática' : ''})`])
+  if (type === 'set') return setOptions(lang)
   if (type === 'illu') return [...new Set(CARDS.map(c => c.illu).filter(Boolean))].sort().map(n => [n, n])
   return []
 }
+const byIds = ids => ids.map(id => BYID.get(id)).filter(Boolean).sort((a, b) => a.i - b.i)
 function binderCards(b) {
   if (b.type === 'manual') return b.cards.map(id => BYID.get(id)).filter(Boolean)
+  if (b.type === 'fav') return byIds(Object.keys(state.fav))
+  if (b.type === 'wish') return byIds(Object.keys(state.wish))
+  if (b.type === 'trade') return byIds(Object.keys(state.trade))
+  if (b.type === 'dupes') return byIds(Object.keys(state.owned).filter(id => qty(id) > 1))
   const test = {
     pokemon: c => c.forms.some(f => f[0] === +b.value),
     type: c => c.type === b.value,
-    set: c => c.sk === b.value,
+    set: c => c.sk === b.value && (!b.lang || c.langs.includes(b.lang)),
     illu: c => c.illu === b.value,
   }[b.type]
   return CARDS.filter(test)
@@ -454,42 +549,78 @@ function binderCards(b) {
 
 function renderBinders() {
   $('#filters').innerHTML = ''
+  const item = b => {
+    const cards = binderCards(b)
+    return `<button class="box" style="width:100%;text-align:left" data-binder="${b.id}" ${b.builtin ? "data-builtin" : ""}><b>${esc(b.name)}</b><div class="mut">${BINDER_TYPES[b.type]}${b.lang ? ` · ${LANGS[b.lang][0]}` : ''} · ${cards.filter(c => state.owned[c.id]).length} / ${cards.length}</div></button>`
+  }
   $('#main').innerHTML = `<form class="box row" id="new">
       <input name="name" placeholder="Nombre del binder" required>
-      <select name="type">${Object.entries(BINDER_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <select name="type">${['manual', 'pokemon', 'type', 'set', 'illu'].map(k => `<option value="${k}">${BINDER_TYPES[k]}</option>`).join('')}</select>
+      <select name="lang" aria-label="Idioma del binder" hidden><option value="">Cualquier idioma</option>${Object.entries(LANGS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join('')}</select>
       <select name="value" hidden></select>
+      <select name="size" aria-label="Vista"><option value="9">Hojas de 9</option><option value="12">Hojas de 12</option><option value="0">Lista</option></select>
       <button class="primary">Crear</button></form>
-    ${state.binders.map(b => {
-      const cards = binderCards(b)
-      return `<button class="box" style="width:100%;text-align:left" data-binder="${b.id}"><b>${esc(b.name)}</b><div class="mut">${BINDER_TYPES[b.type]} · ${cards.filter(c => state.owned[c.id]).length} / ${cards.length}</div></button>`
-    }).join('') || '<p class="empty">Aún no tienes binders propios.</p>'}`
+    ${BUILTIN.map(item).join('')}
+    ${state.binders.map(item).join('')}`
   const form = $('#new')
-  form.elements.type.onchange = () => {
-    const opts = options(form.elements.type.value), sel = form.elements.value
+  form.elements.type.onchange = form.elements.lang.onchange = () => {
+    const type = form.elements.type.value, sel = form.elements.value
+    form.elements.lang.hidden = type !== 'set'
+    const opts = options(type, form.elements.lang.value)
     sel.hidden = !opts.length
     sel.style.maxWidth = '100%'
     sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('')
   }
   form.onsubmit = e => {
     e.preventDefault()
-    const f = form.elements
-    state.binders.push({ id: Date.now().toString(36), name: f.name.value, type: f.type.value, value: f.value.value, cards: [] })
+    const f = form.elements, id = Date.now().toString(36)
+    state.binders.push({ id, name: f.name.value, type: f.type.value, value: f.value.value, lang: f.type.value === 'set' ? f.lang.value : '', cards: [] })
+    state.sizes[id] = +f.size.value
     save(); renderBinders()
   }
 }
 
+let reorder = false, selPos = null
+function moveCard(i) {
+  const a = findBinder(binder).cards
+  if (selPos === null) { if (a[i]) selPos = i }
+  else if (selPos === i) selPos = null
+  else {
+    while (a.length <= i) a.push(null)
+    ;[a[selPos], a[i]] = [a[i], a[selPos]]
+    selPos = null; save()
+  }
+  renderBinder()
+}
 function renderBinder() {
-  const b = state.binders.find(x => x.id === binder)
+  const b = findBinder(binder)
+  if (!b) { binder = null; return render() }
+  const manual = b.type === 'manual', size = sizeOf(b.id)
   const all = binderCards(b), cards = applyFilters(all)
-  $('#filters').innerHTML = `<div class="row"><button data-b="back">← Binders</button><b style="flex:1">${esc(b.name)}</b><button data-b="delete">Borrar</button></div>
-    ${b.type === 'manual' ? '<div class="row" style="margin-top:8px"><input id="find" type="search" placeholder="Buscar carta para añadir (nombre)"></div>' : ''}
+  const canSort = manual && cards.length === all.length && size > 0
+  if (!canSort) { reorder = false; selPos = null }
+  $('#filters').innerHTML = `<div class="row"><button data-b="back">← Binders</button><b style="flex:1">${esc(b.name)}</b>${sizeSelect(b.id)}</div>
+    <div class="row" style="margin-top:8px">${canSort ? `<button data-b="reorder" class="${reorder ? 'on' : ''}">${reorder ? '✓ Ordenando' : 'Ordenar'}</button><button data-b="page">+ Hoja</button>` : ''}${b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir lista</button>' : ''}${b.builtin ? '' : '<button data-b="delete">Borrar</button>'}</div>
+    ${manual ? '<div class="row" style="margin-top:8px"><input id="find" type="search" placeholder="Buscar carta para añadir (nombre)"></div>' : ''}
     ${filterBar(all)}`
-  bindFilters($('#filters'), () => { limit = 120; renderBinder() })
+  bindFilters($('#filters'), () => { limit = 120; pageNo[b.id] = 0; renderBinder() })
   $('#count').textContent = `${cards.filter(c => state.owned[c.id]).length} / ${cards.length}`
-  $('#main').innerHTML = cards.length ? `<div class="grid">${cards.slice(0, limit).map(c =>
-    `<button class="tile ${b.type === 'manual' || state.owned[c.id] ? 'set' : 'miss'}" data-open="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}</small></button>`).join('')}</div>
-    ${cards.length > limit ? '<button class="more" data-b="more">Ver más</button>' : ''}`
-    : `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
+  const colored = c => manual || b.builtin || state.owned[c.id]
+  const tile = (c, i) => {
+    if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
+    const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
+    return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
+  }
+  let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards
+  if (size) while (items.length % size || !items.length) items = [...items, null]
+  const empty = `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : b.builtin ? 'Todavía no hay nada aquí. Márcalo desde el detalle de una carta.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
+  if (size) {
+    const bar = pageBar(b.id, items.length, size), p = pageNo[b.id]
+    $('#main').innerHTML = `${bar}<div class="grid page p${size}">${items.slice(p * size, (p + 1) * size).map((c, j) => tile(c, p * size + j)).join('')}</div>${bar}${all.length && cards.length ? '' : empty}`
+  } else {
+    $('#main').innerHTML = cards.length ? `<div class="grid">${cards.slice(0, limit).map(tile).join('')}</div>
+      ${cards.length > limit ? '<button class="more" data-b="more">Ver más</button>' : ''}` : empty
+  }
   const find = $('#find')
   if (find) find.onchange = () => {
     const q = find.value.trim().toLowerCase()
@@ -505,17 +636,21 @@ function renderSettings() {
     <div class="box"><b>Coste de lo que me falta</b><p class="mut">Suma el precio «desde» de las cartas que has elegido en Pokédex y Megas y aún no tienes.</p>
       <button data-s="total">Calcular</button> <span id="total"></span></div>
     <div class="box"><b>Full art</b><p><label><input id="exfull" type="checkbox" ${state.exFull ? 'checked' : ''}> Contar también las «ex» y «EX»</label></p></div>
+    ${extrasSettings()}
+    ${ctSettings()}
     <div class="box"><b>Copia de seguridad</b><p class="mut">Incluye cartas, elecciones, binders y ajustes. Los datos viven solo en este dispositivo: exporta para pasarlos a otro.</p>
       <div class="row"><button data-s="export">Exportar</button><label class="btn">Importar<input id="import" type="file" accept=".json,application/json" hidden></label></div></div>
-    <div class="box"><b>Versión ${VERSION}</b><p class="mut">Catálogo del ${esc(DB.built)} · ${CARDS.length.toLocaleString('es-ES')} cartas · Datos de TCGdex</p>
+    <div class="box"><b>Versión ${VERSION}</b><p class="mut">Catálogo del ${esc(DB.built)} · ${CARDS.length.toLocaleString('es-ES')} cartas · Datos de TCGdex, PokemonTCG, PTCG-database y PTCG-CHS-Datasets</p>
       <div class="row"><button data-s="news">Ver novedades</button><button data-s="update">Buscar actualización</button></div></div>`
+  ctBind()
+  extrasBind()
   $('#exfull').onchange = e => { state.exFull = e.target.checked; save() }
   $('#import').onchange = async e => {
     try {
       const data = JSON.parse(await e.target.files[0].text())
       if (data.app !== 'mipokedex' || !data.state?.owned || !Array.isArray(data.state.binders)) throw 0
       if (!confirm('Esto sustituye lo que tienes ahora. ¿Seguir?')) return
-      state = { ...emptyState(), ...data.state }; save(); alert('Copia importada.')
+      state = { ...emptyState(), ...data.state }; save(); applyTheme(); alert('Copia importada.')
     } catch { alert('Ese archivo no es una copia válida.') }
   }
 }
@@ -530,6 +665,18 @@ async function total(button) {
   button.disabled = false
 }
 
+function download(name, type, text) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+function exportBackup() {
+  state.lastExport = Date.now(); save()
+  download(`mipokedex-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', JSON.stringify({ app: 'mipokedex', version: VERSION, state }))
+}
+
 function showNews() {
   $('#news').innerHTML = `<h2>Novedades de la versión ${VERSION}</h2><ul>${NEWS.map(n => `<li>${n}</li>`).join('')}</ul><form method="dialog"><button class="primary">Entendido</button></form>`
   $('#news').onclose = () => { state.seen = VERSION; save() }
@@ -539,8 +686,8 @@ function toast(text, label, action) {
   const t = $('#toast')
   t.innerHTML = `<span>${text}</span>${label ? `<button>${label}</button>` : ''}`
   t.hidden = false
-  if (action) t.querySelector('button').onclick = action
-  else setTimeout(() => (t.hidden = true), 3000)
+  if (action) t.querySelector('button').onclick = () => { action(); if (label !== 'Actualizar') t.hidden = true }
+  if (!action || label !== 'Actualizar') setTimeout(() => (t.hidden = true), action ? 20000 : 3000)
 }
 
 // Cabecera que se esconde al bajar y vuelve al subir un poco
@@ -556,14 +703,22 @@ addEventListener('scroll', () => {
 $('#nav').onclick = e => {
   const b = e.target.closest('button')
   if (!b || !DB) return
-  view = b.dataset.view; binder = null; query = ''; limit = 120; panelOpen = false
+  view = b.dataset.view; binder = null; reorder = false; selPos = null; query = ''; limit = 120; panelOpen = false
   document.querySelector('header').classList.remove('hide')
   render(); scrollTo(0, 0)
 }
 document.querySelector('header').addEventListener('click', e => {
   const act = e.target.closest('[data-b]')?.dataset.b
-  if (act === 'back') { binder = null; render() }
+  if (act === 'back') { binder = null; reorder = false; selPos = null; render() }
   if (act === 'delete' && confirm('¿Borrar este binder?')) { state.binders = state.binders.filter(b => b.id !== binder); binder = null; save(); render() }
+  if (act === 'reorder') { reorder = !reorder; selPos = null; renderBinder() }
+  if (act === 'share') shareList(binder)
+  if (act === 'page') {
+    const b = findBinder(binder), size = sizeOf(b.id)
+    while (b.cards.length % size) b.cards.push(null)
+    for (let i = 0; i < size; i++) b.cards.push(null)
+    save(); pageNo[b.id] = Math.ceil(b.cards.length / size) - 1; renderBinder(); scrollTo(0, 0)
+  }
 })
 $('#main').addEventListener('click', e => {
   const slot = e.target.closest('[data-slot]'), open = e.target.closest('[data-open]'), b = e.target.closest('[data-binder]')
@@ -573,21 +728,19 @@ $('#main').addEventListener('click', e => {
     openSheet({ title: `${num(found.d)} ${slotName(found)}`, cards: found.cards, slot: found })
   }
   if (open) {
-    const current = state.binders.find(x => x.id === binder)
+    const current = findBinder(binder)
     openDetail(BYID.get(open.dataset.open), null, current?.type === 'manual' ? current : null)
   }
-  if (b) { binder = b.dataset.binder; limit = 120; filters = noFilters(); render(); scrollTo(0, 0) }
+  const pos = e.target.closest('[data-pos]'), pg = e.target.closest('[data-pg]'), cell = e.target.closest('[data-card]')
+  if (pos) moveCard(+pos.dataset.pos)
+  if (pg) turnPage(+pg.dataset.pg)
+  if (cell) openDetail(BYID.get(cell.dataset.card), null, null)
+  if (b) { binder = b.dataset.binder; limit = 120; filters = noFilters(); reorder = false; selPos = null; render(); scrollTo(0, 0) }
   if (more) { limit += 120; renderBinder() }
   if (s?.dataset.s === 'total') total(s)
   if (s?.dataset.s === 'news') showNews()
   if (s?.dataset.s === 'update') navigator.serviceWorker?.getRegistration().then(r => r?.update()).then(() => toast('Comprobado. Si hay versión nueva, verás el aviso.'))
-  if (s?.dataset.s === 'export') {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'mipokedex', version: VERSION, state })], { type: 'application/json' }))
-    a.download = `mipokedex-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
+  if (s?.dataset.s === 'export') exportBackup()
 })
 
 if ('serviceWorker' in navigator) {
