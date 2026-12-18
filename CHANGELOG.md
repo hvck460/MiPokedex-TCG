@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.7.3
+- Buscar expansiones japonesas y chinas por su nombre en otros idiomas (inglés, indonesio…): «terastal», «scarlet», «dark order»…
+- tools/set-aliases.json: nombres en inglés de expansiones japonesas añadidos a mano (se pueden ampliar).
+
+## 1.7.2
+- Cada hueco: carta elegida (si cumple los filtros) → la más rara que tengas → una sugerida. Con el filtro de full art ya no se ven apagadas.
+- Mantener pulsado marca/desmarca como obtenida (con «Deshacer»).
+- Idioma japonés/chino: el hueco enseña la versión en ese idioma cuando existe.
+- Orden por defecto de más rara a más común. Hojas de 9/12 ajustadas a la altura de la pantalla; imágenes con reintento.
+
 ## 1.7.1
 - Buscador de texto al elegir carta y en los binders; nuevos filtros (tipo, año, mis marcas) y más ordenaciones.
 - Expansiones por región (internacional, japonés, chino) y selección múltiple con OR, también en la Pokédex.

@@ -1,9 +1,10 @@
 'use strict'
-const VERSION = '1.7.1'
-const NEWS = ['Binders más cómodos en el móvil: cabecera compacta, paginador fijo abajo y deslizado más fiable.',
-  'Buscador dentro de la lista de cartas y de cada binder, y más filtros (tipo, año, marcas, orden).',
-  'Expansiones: filtra por internacional, japonés y chino y elige varias a la vez (cualquiera de ellas).',
-  'Al reordenar ya no se cambia de hoja sin querer: usa ‹ › para mover cartas entre hojas.']
+const VERSION = '1.7.3'
+const NEWS = ['Las expansiones asiáticas se pueden buscar con letras latinas: escribe «terastal» y sale Terastal Festival.',
+  'Cada hueco muestra tu carta elegida y, si no cumple los filtros, la más rara que tengas marcada.',
+  'Mantén pulsada una carta de la Pokédex o de un binder para marcarla como obtenida (o quitarla).',
+  'Con el idioma en japonés o chino, el hueco enseña la versión de ese idioma de la misma carta cuando existe.',
+  'Orden por defecto de más rara a más común. Hojas de 9 o 12 que caben enteras en pantalla.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -14,8 +15,9 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
-const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'date', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
+const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'rare', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
+if (state.sortV !== 2) { state.sort = 'rare'; state.sortV = 2 }
 let prices = load('mpdx-prices', {})
 const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
 
@@ -67,9 +69,12 @@ const setHit = (c, sel) => (!sel.regions.length || sel.regions.includes(regionOf
 const setCount = sel => sel.regions.length + sel.sets.length
 const inSet = c => setHit(c, mset)
 const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
+const RANK = { 'Mega Hyper Rare': 100, 'Special illustration rare': 95, 'Hyper rare': 92, 'Secret Rare': 90, 'Shiny Ultra Rare': 88, 'Mega Attack Rare': 87, 'Illustration rare': 85, 'Shiny rare VMAX': 84, 'Shiny rare V': 82, 'Shiny rare': 80, 'Amazing Rare': 78, 'Rare PRIME': 76, LEGEND: 76, 'Holo Rare VMAX': 75, 'Holo Rare VSTAR': 74, 'Ultra Rare': 72, 'Triple Rare': 70, 'Character Super Rare': 70, 'Radiant Rare': 68, 'ACE SPEC Rare': 66, 'Holo Rare V': 64, 'Double rare': 62, 'Rare Shining': 60, 'Character Rare': 58, 'Futuristic Rare': 56, 'RGB Rare': 56, 'Black White Rare': 56, 'Pikachu Rare': 56, 'Full Art Trainer': 55, 'Rare Holo LV.X': 54, 'Holo Rare': 50, 'Rare Holo': 48, 'Classic Collection': 45, Promo: 40, Rare: 35, Uncommon: 20, Common: 10 }
+const rank = c => RANK[c.rarity] ?? 0
+const rarer = (a, b) => rank(b) - rank(a) || a.i - b.i
 const chosenKey = s => state.fa ? s.key + '|fa' : s.key
 const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-const hayOf = c => c._h ??= fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.id, c.illu, c.localId, rarity(c)].join(' '))
+const hayOf = c => c._h ??= fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.alt, c.set.id, c.illu, c.localId, rarity(c)].join(' '))
 const qty = id => +state.owned[id] || 0
 const COND = [['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']]
 const num = d => '#' + String(d).padStart(4, '0')
@@ -85,9 +90,9 @@ function images(c, want = state.lang) {
   if (c.tcg) urls.push(`https://product-images.tcgplayer.com/fit-in/437x437/${c.tcg}.jpg`, `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_200w.jpg`)
   return urls.map(encodeURI)
 }
-const img = (c, lang) => {
+const img = (c, lang, eager) => {
   const [first, ...rest] = images(c, lang || undefined)
-  return `<img loading="lazy" alt="${esc(c.name)}" data-id="${esc(c.id)}" src="${first}" data-next="${rest.join(' ')}">`
+  return `<img loading="${eager ? 'eager' : 'lazy'}" decoding="async" alt="${esc(c.name)}" data-id="${esc(c.id)}" data-first="${first}" data-rest="${rest.join(' ')}" src="${first}" data-next="${rest.join(' ')}">`
 }
 document.addEventListener('error', e => {
   const el = e.target
@@ -98,12 +103,18 @@ document.addEventListener('error', e => {
 }, true)
 const noImg = new Set() // solo en memoria: un fallo de red no debe quedarse guardado
 function imageFailed(el) {
+  if (!el.dataset.retried && navigator.onLine && el.dataset.first) {
+    // un fallo suelto de red no debe dejar la carta sin imagen: un reintento
+    el.dataset.retried = '1'
+    setTimeout(() => { el.dataset.next = el.dataset.rest || ''; el.src = el.dataset.first + (el.dataset.first.includes('?') ? '&' : '?') + 'r=1' }, 1500)
+    return
+  }
   if (navigator.onLine) noImg.add(el.dataset.id)
   const tile = el.closest('[data-slot]')
   if (tile && DB) {
     // En el hueco, probamos con otra carta del mismo Pokémon
     const s = SLOTS[view]?.find(x => x.key === tile.dataset.slot)
-    const other = s && !state.chosen[chosenKey(s)] && !slotOwned(s) && slotCard(s)
+    const st = s && slotState(s), other = st && !st.picked && !st.owned && st.card
     if (other && !noImg.has(other.id)) return void (el.parentNode.innerHTML = img(other))
   }
   el.replaceWith(el.alt + ' (sin imagen)')
@@ -183,6 +194,23 @@ function turnPage(d) {
   if (btn && !btn.disabled) { pageNo[key] += d; redraw(); scrollTo(0, 0) }
 }
 let touch = null
+let press = null, swallow = 0
+document.addEventListener('touchstart', e => {
+  const t = e.target.closest('.tile[data-slot], .tile[data-open]')
+  if (!t || e.touches.length !== 1 || reorder) return
+  const x = e.touches[0].clientX, y = e.touches[0].clientY
+  press = { x, y, t: setTimeout(() => {
+    press = null; swallow = Date.now(); navigator.vibrate?.(35)
+    if (t.dataset.slot) toggleSlotOwned(SLOTS[view].find(s => s.key === t.dataset.slot))
+    else toggleCardOwned(BYID.get(t.dataset.open))
+  }, 550) }
+}, { passive: true })
+const cancelPress = () => { if (press) { clearTimeout(press.t); press = null } }
+document.addEventListener('touchmove', e => { if (press && Math.hypot(e.touches[0].clientX - press.x, e.touches[0].clientY - press.y) > 10) cancelPress() }, { passive: true })
+document.addEventListener('touchend', cancelPress, { passive: true })
+document.addEventListener('touchcancel', cancelPress, { passive: true })
+document.addEventListener('contextmenu', e => { if (e.target.closest('.tile')) e.preventDefault() })
+document.addEventListener('click', e => { if (Date.now() - swallow < 700 && e.target.closest('.tile')) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
 document.addEventListener('touchstart', e => { touch = e.touches.length === 1 && e.target.closest('#main') && !e.target.closest('select,input,textarea,.pager') && !reorder ? [e.touches[0].clientX, e.touches[0].clientY] : null }, { passive: true })
 document.addEventListener('touchend', e => {
   if (!touch) return
@@ -231,7 +259,7 @@ function setPicker(sel, entries) {
   return `<details class="setpick" ${spOpen ? 'open' : ''}><summary>Expansiones${setCount(sel) ? ` (${setCount(sel)})` : ''}</summary>
     <div class="checks">${REGIONS.map(([k, n]) => `<label><input type="checkbox" data-reg="${k}" ${sel.regions.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
     <input type="search" data-spq placeholder="Buscar expansión" value="${esc(spQ)}" style="width:100%;margin:8px 0">
-    <div class="checks sets">${list.map(e => { const [k, name] = setLabel(e); return `<label data-n="${esc(fold(name + ' ' + e[1].id))}" ${spQ && !fold(name + ' ' + e[1].id).includes(fold(spQ)) ? 'hidden' : ''}><input type="checkbox" data-set="${esc(k)}" ${sel.sets.includes(k) ? 'checked' : ''}> ${esc(name)}</label>` }).join('')}</div></details>`
+    <div class="checks sets">${list.map(e => { const [k, name] = setLabel(e), hay = fold(name + ' ' + e[1].id + ' ' + (e[1].alt || '')); return `<label data-n="${esc(hay)}" ${spQ && !hay.includes(fold(spQ)) ? 'hidden' : ''}><input type="checkbox" data-set="${esc(k)}" ${sel.sets.includes(k) ? 'checked' : ''}> ${esc(name)}</label>` }).join('')}</div></details>`
 }
 function bindSetPicker(root, sel, entries, redraw) {
   const box = root.querySelector('.setpick')
@@ -251,7 +279,9 @@ function bindSetPicker(root, sel, entries, redraw) {
     box.querySelectorAll('.sets label').forEach(l => l.hidden = !!spQ && !l.dataset.n.includes(fold(spQ)))
   }
 }
-const setLabel = ([k, s]) => [k, `${s.name} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
+const LATIN = /[A-Za-z]{3,}/
+const latinName = s => LATIN.test(s.name) || !s.alt ? '' : s.alt.split(' | ').filter(a => LATIN.test(a)).pop() || ''
+const setLabel = ([k, s]) => [k, `${s.name}${latinName(s) ? ' · ' + latinName(s) : ''} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
 function dexSets() {
   const keys = state.lang && new Set(CARDS.filter(c => c.langs.includes(state.lang)).map(c => c.sk))
   return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
@@ -293,13 +323,45 @@ function renderDex() {
   drawSlots()
 }
 
-const slotOwned = s => s.cards.some(c => state.owned[c.id] && (!state.fa || isFull(c)))
-function slotCard(s) {
-  const mine = BYID.get(state.chosen[chosenKey(s)]) || s.cards.find(c => state.owned[c.id] && (!state.fa || isFull(c)))
-  if (mine) return mine
-  const fits = c => inSet(c) && passes(c)
-  const ok = s.cards.filter(c => fits(c) && !noImg.has(c.id))
-  return ok.find(c => c.pt && !c.set.asia) || ok.find(c => !c.set.asia) || ok[0] || s.cards.find(fits)
+// Condiciones del hueco (sin idioma: una copia en otro idioma sigue contando como mía)
+const condOk = c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))
+const slotOwned = s => s.cards.some(c => state.owned[c.id] && condOk(c))
+const slotOwnedAny = s => s.cards.some(c => state.owned[c.id])
+function slotState(s) {
+  for (const k of [chosenKey(s), s.key]) {
+    const c = BYID.get(state.chosen[k])
+    if (c && condOk(c)) return { card: c, picked: true }
+  }
+  const own = s.cards.filter(c => state.owned[c.id] && condOk(c)).sort(rarer)[0]
+  if (own) return { card: own, picked: false, owned: true }
+  const ok = s.cards.filter(c => passes(c) && inSet(c) && !noImg.has(c.id)).sort((a, b) => (!!a.set.asia - !!b.set.asia) || rarer(a, b))
+  return { card: ok[0] || s.cards.find(c => passes(c) && inSet(c)) || s.cards.find(condOk), picked: false }
+}
+const slotCard = s => slotState(s).card
+// Con el idioma en japonés o chino, enseñamos la misma carta en ese idioma si existe
+const ASIAN = { ja: 'a', 'zh-tw': 't', 'zh-cn': 'c' }
+function variant(c, s) {
+  const l = state.lang, p = ASIAN[l]
+  if (!c || !p || c.sk[0] === p || c.langs.includes(l)) return c
+  const t = Date.parse(c.set.date) || 0
+  const near = s.cards.filter(x => x.sk[0] === p && !noImg.has(x.id) && Math.abs((Date.parse(x.set.date) || 0) - t) < 200 * 864e5)
+  const same = near.filter(x => c.illu ? x.illu === c.illu : rank(x) === rank(c))
+  return same.sort((a, b) => Math.abs(Date.parse(a.set.date) - t) - Math.abs(Date.parse(b.set.date) - t))[0] || c
+}
+function toggleSlotOwned(s) {
+  const c = slotCard(s)
+  if (!c) return
+  if (qty(c.id)) { const was = qty(c.id); delete state.owned[c.id]; delete state.trade[c.id]; save(); redraw(); toast(`${c.name}: quitada de mis cartas.`, 'Deshacer', () => { state.owned[c.id] = was; save(); redraw() }) }
+  else {
+    state.owned[c.id] = 1
+    if (!state.olang[c.id]) state.olang[c.id] = c.langs.includes(state.lang) ? state.lang : c.langs.length === 1 ? c.langs[0] : ''
+    if (!slotState(s).picked) state.chosen[chosenKey(s)] = c.id
+    save(); redraw(); toast(`${c.name}: marcada como obtenida.`, 'Deshacer', () => { delete state.owned[c.id]; save(); redraw() })
+  }
+}
+function toggleCardOwned(c) {
+  if (qty(c.id)) { const was = qty(c.id); delete state.owned[c.id]; delete state.trade[c.id]; save(); redraw(); toast(`${c.name}: quitada de mis cartas.`, 'Deshacer', () => { state.owned[c.id] = was; save(); redraw() }) }
+  else { state.owned[c.id] = 1; if (!state.olang[c.id]) state.olang[c.id] = c.langs.includes(state.lang) ? state.lang : c.langs.length === 1 ? c.langs[0] : ''; save(); redraw(); toast(`${c.name}: marcada como obtenida.`, 'Deshacer', () => { delete state.owned[c.id]; save(); redraw() }) }
 }
 
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
@@ -311,7 +373,7 @@ function drawSlots() {
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
     if (ptype && !s.cards.some(c => c.type === ptype)) return false
     if (form && view === 'dex' && s.r !== +form) return false
-    if (picked && !!state.chosen[chosenKey(s)] !== (picked === 'yes')) return false
+    if (picked && slotState(s).picked !== (picked === 'yes')) return false
     return !have || slotOwned(s) === (have === 'yes')
   })
   $('#count').textContent = `${all.filter(slotOwned).length} / ${all.length}`
@@ -319,9 +381,8 @@ function drawSlots() {
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
   $('#main').innerHTML = list.length ? `<div class="grid ${size ? 'page p' + size : ''}">${shown.map(s => {
-    const c = slotCard(s)
-    const assigned = !!state.chosen[chosenKey(s)]
-    return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(c) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
+    const st = slotState(s), c = st.card, assigned = st.picked || st.owned
+    return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }).join('')}</div>${bar}` : '<p class="empty">No hay nada con esos filtros.</p>'
 }
 
@@ -404,7 +465,7 @@ function bindFilters(root, redraw) {
 const sheetCards = () => {
   const list = applyFilters(sheet.cards)
   const price = c => prices[c.id]?.low ?? Infinity
-  const sorts = { price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (prices[b.id]?.low ?? -1) - (prices[a.id]?.low ?? -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
+  const sorts = { rare: rarer, price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (prices[b.id]?.low ?? -1) - (prices[a.id]?.low ?? -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
   return sorts[state.sort] ? [...list].sort(sorts[state.sort]) : list
 }
 const shortPrice = p => !p ? '…' : p.low ? eur(p.low) : '—'
@@ -419,7 +480,7 @@ function drawSheet() {
   $('#sheet').innerHTML = `<div class="row"><h2>${esc(sheet.title)}</h2><button data-act="close">Cerrar</button></div>
     ${filterBar(sheet.cards)}
     <div class="row" style="margin-top:8px">
-      <select id="sort">${[['date', 'Más antigua primero'], ['new', 'Más reciente primero'], ['price', 'Más barata primero'], ['priceDesc', 'Más cara primero'], ['name', 'Por nombre'], ['number', 'Por número']].map(([v, n]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select id="sort">${[['rare', 'Más rara primero'], ['date', 'Más antigua primero'], ['new', 'Más reciente primero'], ['price', 'Más barata primero'], ['priceDesc', 'Más cara primero'], ['name', 'Por nombre'], ['number', 'Por número']].map(([v, n]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       ${sheet.slot ? '<button class="primary" data-act="cheap">Elegir la más barata</button>' : ''}
     </div><div class="mut" id="status">${list.length} cartas</div>
     <div class="cgrid">${list.slice(0, sheet.shown).map(cardCell).join('')}</div>
@@ -665,7 +726,7 @@ function renderBinder() {
   const tile = (c, i) => {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
     const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
-    return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
+    return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
   }
   let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards
   if (size) while (items.length % size || !items.length) items = [...items, null]
@@ -752,7 +813,7 @@ addEventListener('scroll', () => {
   const header = document.querySelector('header'), y = Math.max(0, scrollY)
   if (y < 60) header.classList.remove('hide')
   else if (Math.abs(y - lastY) < 8) return
-  else header.classList.toggle('hide', y > lastY && document.activeElement?.type !== 'search')
+  else header.classList.toggle('hide', !document.body.classList.contains('paged') && y > lastY && document.activeElement?.type !== 'search')
   lastY = y
 }, { passive: true })
 
@@ -813,3 +874,18 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {})
 }
 init().catch(err => { console.error(err); $('#main').innerHTML = '<p class="empty">No se ha podido cargar el catálogo. Recarga la página.</p>' })
+
+/* ---------- hojas que caben enteras en pantalla ---------- */
+function fitPages() {
+  const grid = document.querySelector('.grid.page'), header = document.querySelector('header'), nav = document.querySelector('nav')
+  document.body.classList.toggle('paged', !!grid)
+  document.documentElement.style.setProperty('--nav', nav.offsetHeight + 'px')
+  if (!grid) return
+  header.classList.remove('hide')
+  const pager = document.querySelector('.pager'), main = $('#main')
+  const used = header.offsetHeight + nav.offsetHeight + (pager ? pager.offsetHeight + 10 : 0) + 20 + 4
+  main.style.setProperty('--ph', Math.max(300, innerHeight - used) + 'px')
+}
+new MutationObserver(fitPages).observe($('#main'), { childList: true })
+new ResizeObserver(fitPages).observe(document.querySelector('header'))
+addEventListener('resize', fitPages)

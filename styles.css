@@ -85,3 +85,14 @@ nav{grid-template-columns:repeat(6,1fr)}nav button{font-size:12px;padding:14px 0
 .checks label[hidden]{display:none}
 .filterbar input[type=search]{flex:1;min-width:0}
 .setpick{grid-column:1/-1}
+
+.tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.grid.page .pic{background:none}
+body.paged .grid.page{height:var(--ph,520px);grid-template-rows:repeat(3,minmax(0,1fr));gap:6px;padding:6px;box-sizing:border-box}
+body.paged .grid.page .tile{display:flex;flex-direction:column;min-height:0;content-visibility:visible;contain-intrinsic-size:none;padding:3px}
+body.paged .grid.page .tile .pic{aspect-ratio:auto;flex:1 1 0;min-height:0}
+body.paged .grid.page .tile .pic img{object-fit:contain}
+body.paged .grid.page .tile.hole{aspect-ratio:auto}
+body.paged .grid.page .tile small{flex:none}
+.pager{bottom:calc(var(--nav,46px) + env(safe-area-inset-bottom)) !important}
+body.paged{padding-bottom:var(--nav,46px)}

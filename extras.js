@@ -15,7 +15,7 @@ applyTheme()
 /* ---------- búsqueda ---------- */
 let sq = '', sOwn = false, searchLimit = 90, hay = null
 function buildHay() {
-  hay = CARDS.map(c => fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.id, c.illu, c.localId, c.rarity].join(' ')))
+  hay = CARDS.map(c => fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.alt, c.set.id, c.illu, c.localId, c.rarity].join(' ')))
 }
 function renderSearch() {
   $('#filters').innerHTML = `<div class="row"><input id="sq" type="search" placeholder="Carta, Pokémon, expansión o ilustrador" value="${esc(sq)}" autocomplete="off"></div>
@@ -65,8 +65,8 @@ function renderStats() {
   const owned = ownedCards(), copies = owned.reduce((t, c) => t + qty(c.id), 0)
   const { value, unpriced } = collectionValue()
   const slots = SLOTS.dex, megas = SLOTS.mega
-  const dexOwned = slots.filter(slotOwned).length, megaOwned = megas.filter(slotOwned).length
-  const gens = GENS.map(([a, z], i) => { const s = slots.filter(x => x.d >= a && x.d <= z); return bar(`Gen ${i + 1}`, s.filter(slotOwned).length, s.length) }).join('')
+  const dexOwned = slots.filter(slotOwnedAny).length, megaOwned = megas.filter(slotOwnedAny).length
+  const gens = GENS.map(([a, z], i) => { const s = slots.filter(x => x.d >= a && x.d <= z); return bar(`Gen ${i + 1}`, s.filter(slotOwnedAny).length, s.length) }).join('')
   const types = Object.entries(TYPES).map(([k, n]) => [n, owned.filter(c => c.type === k).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
   const maxType = Math.max(1, ...types.map(x => x[1]))
   const size = new Map(), mine = new Map()

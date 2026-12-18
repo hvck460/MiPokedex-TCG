@@ -187,7 +187,7 @@ for (const root of ['data', 'data-asia']) {
     const sk = (asia ? 'a:' : 'w:') + set.id
     const date = typeof set.releaseDate === 'string' ? set.releaseDate
       : Object.values(set.releaseDate || {}).sort()[0] || ''
-    sets[sk] ||= { id: set.id, serie, asia, date, cm: set.thirdParty?.cardmarket || 0, en: set.name.en || '',
+    sets[sk] ||= { id: set.id, serie, asia, date, cm: set.thirdParty?.cardmarket || 0, en: set.name.en || '', alt: [...new Set(Object.values(set.name).filter(Boolean))],
       name: set.name.es || set.name.en || set.name.ja || set.name['zh-tw'] || Object.values(set.name)[0] }
 
     const name = c.name.en || c.name.es || c.name.ja || Object.values(c.name)[0]
@@ -296,5 +296,19 @@ for (const c of cards) if (c[0].startsWith('a:') && c[4].includes('ja')) c[4] = 
 const dexNames = Object.fromEntries(Object.entries(names).map(([d, m]) =>
   [d, Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]]))
 if (cards.length < 20000) throw new Error(`Solo ${cards.length} cartas: algo ha cambiado en la base`)
+// Nombres alternativos (otros idiomas, también en letras latinas) para poder buscar expansiones por «cómo se dicen».
+// tools/set-aliases.json añade a mano nombres en inglés de expansiones japonesas que no los traen.
+const aliasFile = path.join(path.dirname(new URL(import.meta.url).pathname), 'set-aliases.json')
+const manual = fs.existsSync(aliasFile) ? json(aliasFile) : {}
+const alts = {}
+for (const [sk, s] of Object.entries(sets)) alts[sk] = [...(s.alt || []), ...(manual[sk] ? [manual[sk]] : [])]
+const twin = sk => (sk[0] === 't' || sk[0] === 'c') && (sets['a:' + sets[sk].id] ? 'a:' + sets[sk].id : sets['w:' + sets[sk].id.toLowerCase()] ? 'w:' + sets[sk].id.toLowerCase() : '')
+for (const [sk, s] of Object.entries(sets)) {
+  let alt = alts[sk]
+  const t = twin(sk) // las chinas comparten código con la japonesa
+  if (t) alt = [...alt, sets[t].name, ...alts[t]]
+  s.alt = [...new Set(alt)].filter(a => a && a !== s.name).join(' | ')
+  if (!s.alt) delete s.alt
+}
 fs.writeFileSync(out, JSON.stringify({ built: new Date().toISOString().slice(0, 10), sets, dexNames, cards }))
 console.log({ guessed, cards: cards.length, sets: Object.keys(sets).length, names: Object.keys(dexNames).length, errors })
