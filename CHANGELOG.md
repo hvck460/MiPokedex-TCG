@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.8
+- Diseño renovado: cabecera compacta con progreso, menú inferior con iconos, tarjetas y botones nuevos, tema claro/oscuro más cuidado.
+- Filtros en un panel a pantalla completa (con «Quitar filtros» y «Ver resultados»); rarezas y expansiones como etiquetas; se conserva el scroll al marcar.
+- Binders: ‹ nombre, vista, Filtros y ⋯ en una sola línea; las herramientas (ordenar, añadir hoja, borrar…) van en un menú; la hoja de 9 o 12 ocupa toda la altura libre.
+- Una sola carta elegida por hueco: antes había una aparte para el modo full art; ya se unifican (las existentes se migran).
 ## 1.7.3
 - Buscar expansiones japonesas y chinas por su nombre en otros idiomas (inglés, indonesio…): «terastal», «scarlet», «dark order»…
 - tools/set-aliases.json: nombres en inglés de expansiones japonesas añadidos a mano (se pueden ampliar).

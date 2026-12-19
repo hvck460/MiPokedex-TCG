@@ -1,10 +1,9 @@
 'use strict'
-const VERSION = '1.7.3'
-const NEWS = ['Las expansiones asiáticas se pueden buscar con letras latinas: escribe «terastal» y sale Terastal Festival.',
-  'Cada hueco muestra tu carta elegida y, si no cumple los filtros, la más rara que tengas marcada.',
-  'Mantén pulsada una carta de la Pokédex o de un binder para marcarla como obtenida (o quitarla).',
-  'Con el idioma en japonés o chino, el hueco enseña la versión de ese idioma de la misma carta cuando existe.',
-  'Orden por defecto de más rara a más común. Hojas de 9 o 12 que caben enteras en pantalla.']
+const VERSION = '1.8'
+const NEWS = ['Diseño renovado: cabecera compacta, iconos en el menú y tarjetas más cuidadas.',
+  'Filtros en un panel a pantalla completa: ya no tapan la lista ni se pierde el sitio al marcar rarezas.',
+  'La hoja del binder (9 o 12) cabe siempre entera en pantalla.',
+  'Una sola carta elegida por hueco: vale con y sin el filtro de full art.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -17,6 +16,12 @@ const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? d
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
 const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'rare', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
+for (const k of Object.keys(state.chosen)) { // antes había una elección aparte para el modo full art: se unifican
+  if (!k.endsWith('|fa')) continue
+  const base = k.slice(0, -3)
+  if (!state.chosen[base]) state.chosen[base] = state.chosen[k]
+  delete state.chosen[k]
+}
 if (state.sortV !== 2) { state.sort = 'rare'; state.sortV = 2 }
 let prices = load('mpdx-prices', {})
 const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
@@ -72,7 +77,7 @@ const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
 const RANK = { 'Mega Hyper Rare': 100, 'Special illustration rare': 95, 'Hyper rare': 92, 'Secret Rare': 90, 'Shiny Ultra Rare': 88, 'Mega Attack Rare': 87, 'Illustration rare': 85, 'Shiny rare VMAX': 84, 'Shiny rare V': 82, 'Shiny rare': 80, 'Amazing Rare': 78, 'Rare PRIME': 76, LEGEND: 76, 'Holo Rare VMAX': 75, 'Holo Rare VSTAR': 74, 'Ultra Rare': 72, 'Triple Rare': 70, 'Character Super Rare': 70, 'Radiant Rare': 68, 'ACE SPEC Rare': 66, 'Holo Rare V': 64, 'Double rare': 62, 'Rare Shining': 60, 'Character Rare': 58, 'Futuristic Rare': 56, 'RGB Rare': 56, 'Black White Rare': 56, 'Pikachu Rare': 56, 'Full Art Trainer': 55, 'Rare Holo LV.X': 54, 'Holo Rare': 50, 'Rare Holo': 48, 'Classic Collection': 45, Promo: 40, Rare: 35, Uncommon: 20, Common: 10 }
 const rank = c => RANK[c.rarity] ?? 0
 const rarer = (a, b) => rank(b) - rank(a) || a.i - b.i
-const chosenKey = s => state.fa ? s.key + '|fa' : s.key
+const chosenKey = s => s.key
 const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const hayOf = c => c._h ??= fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.alt, c.set.id, c.illu, c.localId, rarity(c)].join(' '))
 const qty = id => +state.owned[id] || 0
@@ -173,7 +178,7 @@ function cmLink(c) {
 /* ---------- hojas de 9 o 12 huecos ---------- */
 const pageNo = {}
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
-const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hojas de 9'], [12, 'Hojas de 12']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 function pageBar(key, total, size) {
   const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(pageNo[key] || 0, pages - 1)
   pageNo[key] = p
@@ -222,7 +227,7 @@ document.addEventListener('touchend', e => {
 /* ---------- vistas ---------- */
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('sel', b.dataset.view === view))
-  $('#count').textContent = ''
+  setProgress(0, 0)
   if (view === 'settings') return renderSettings()
   if (view === 'search') return renderSearch()
   if (view === 'stats') return renderStats()
@@ -233,8 +238,39 @@ function render() {
 const langSelect = () => `<select id="lang" aria-label="Idioma"><option value="">Cualquier idioma</option>${Object.entries(LANGS).map(([k, [n]]) => `<option value="${k}" ${state.lang === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 
 let panelOpen = false // recordamos si el desplegable estaba abierto al redibujar
-const panel = (active, content) => `<details class="filters" ${panelOpen ? 'open' : ''}><summary>Filtros${active ? ` (${active})` : ''}</summary><div class="fgrid">${content}</div></details>`
-const bindPanel = root => root.querySelectorAll('details.filters').forEach(d => d.ontoggle = () => { panelOpen = d.open })
+function setProgress(a, b) {
+  $('#count').textContent = b ? `${a} / ${b}` : ''
+  const p = $('#prog')
+  p.hidden = !b
+  p.firstElementChild.style.width = b ? Math.round(a / b * 100) + '%' : '0'
+}
+const fbtn = active => `<button class="fbtn ${active ? 'on' : ''}" data-fopen="f" aria-label="Filtros">${ICON.filter}<span>Filtros</span>${active ? `<b class="pill">${active}</b>` : ''}</button>`
+const panel = (active, content) => `<div class="drawer ${panelOpen ? 'open' : ''}" data-drawer="f"><div class="dhead"><b>Filtros${active ? ` · ${active}` : ''}</b><button data-fclose>Listo</button></div>
+  <div class="dbody fgrid">${content}</div><div class="dfoot"><button data-f-clear>Quitar filtros</button><button class="primary" data-fclose>Ver resultados</button></div></div>`
+let fScroll = 0
+const lockScroll = () => { for (const el of [document.body, $('#sheet')]) el.classList.toggle('noscroll', panelOpen || menuOpen) }
+const bindPanel = root => {
+  const body = root.querySelector('.dbody')
+  if (body) { body.scrollTop = fScroll; body.onscroll = () => { fScroll = body.scrollTop } }
+  lockScroll()
+}
+let menuOpen = false
+document.addEventListener('click', e => {
+  const open = e.target.closest('[data-fopen]'), close = e.target.closest('[data-fclose]') || (e.target.matches?.('.drawer.menu') && e.target)
+  if (!open && !close) return
+  const root = e.target.closest('#sheet') || document.querySelector('header')
+  if (open) {
+    const kindOf = open.dataset.fopen
+    if (kindOf === 'f') { panelOpen = true; fScroll = 0 } else menuOpen = true
+    root.querySelector(`[data-drawer="${kindOf}"]`)?.classList.add('open')
+  } else { panelOpen = false; menuOpen = false; root.querySelectorAll('.drawer.open').forEach(d => d.classList.remove('open')) }
+  lockScroll()
+})
+const ICON = {
+  move: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 4 3 8m4-4 4 4M17 20V4m0 16-4-4m4 4 4-4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+}
 
 let rarityOpen = false
 function rarityPicker() {
@@ -292,14 +328,15 @@ function setOptions(lang) {
     .sort((a, b) => b[1].date.localeCompare(a[1].date)).map(setLabel)
 }
 
-const faButton = () => `<button id="fa" class="${state.fa ? 'on' : ''}" aria-pressed="${state.fa}">${state.fa ? '✓ ' : ''}Full art</button>`
+const faButton = () => `<button id="fa" class="chip ${state.fa ? 'on' : ''}" aria-pressed="${state.fa}">${state.fa ? '✓ ' : ''}Full art</button>`
 
 const mainSelect = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 
 function renderDex() {
-  $('#filters').innerHTML = `<div class="row">
-    <input id="q" type="search" placeholder="Nombre o número" value="${esc(query)}">${faButton()}${sizeSelect(view)}</div>
-    ${panel([gen, have, state.lang, ptype, form, picked, setCount(mset) && 1, state.rar.length].filter(Boolean).length, `
+  const nActive = [gen, have, state.lang, ptype, form, picked, setCount(mset) && 1, state.rar.length].filter(Boolean).length
+  $('#filters').innerHTML = `<div class="row ctl">
+    <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
+    ${panel(nActive, `
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
@@ -309,6 +346,7 @@ function renderDex() {
     ${setPicker(mset, dexSets())}
     ${rarityPicker()}`)}`
   bindPanel($('#filters'))
+  $('#filters [data-f-clear]').onclick = () => { gen = 0; have = ''; ptype = ''; form = ''; picked = ''; mset = { regions: [], sets: [] }; state.rar = []; state.lang = ''; state.fa = false; spQ = ''; pageNo[view] = 0; save(); renderDex() }
   bindSetPicker($('#filters'), mset, dexSets(), () => { pageNo[view] = 0; renderDex() })
   bindRarity($('#filters'), () => { pageNo[view] = 0; renderDex() })
   const refilter = () => { pageNo[view] = 0; drawSlots() }
@@ -376,7 +414,7 @@ function drawSlots() {
     if (picked && slotState(s).picked !== (picked === 'yes')) return false
     return !have || slotOwned(s) === (have === 'yes')
   })
-  $('#count').textContent = `${all.filter(slotOwned).length} / ${all.length}`
+  setProgress(all.filter(slotOwned).length, all.length)
   const size = sizeOf(view)
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
@@ -389,7 +427,7 @@ function drawSlots() {
 /* ---------- ficha con la lista de cartas ---------- */
 let sheet = null // { title, cards, slot, shown }
 function openSheet(data) {
-  filters = noFilters(); if (data.slot) { filters.sets = [...mset.sets]; filters.regions = [...mset.regions] } panelOpen = false; spOpen = false; spQ = ''
+  filters = noFilters(); if (data.slot) { filters.sets = [...mset.sets]; filters.regions = [...mset.regions] } panelOpen = false; menuOpen = false; lockScroll(); spOpen = false; spQ = ''
   sheet = { shown: 60, ...data }
   updateSheet()
   if (!$('#sheet').open) { $('#sheet').showModal(); history.pushState({ sheet: 1 }, '') }
@@ -414,7 +452,7 @@ const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!state.noImgHide || !noImg.has(c.id)))
 
 // Las opciones salen de las propias cartas, así no hay filtros vacíos
-function filterBar(all) {
+function filterParts(all) {
   const select = (key, label, values) => `<select data-f="${key}" aria-label="${label}"><option value="">${label}</option>${values.map(([v, n]) => `<option value="${esc(v)}" ${filters[key] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
   const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
   const series = new Map()
@@ -422,7 +460,8 @@ function filterBar(all) {
   const sets = new Map(all.map(c => [c.sk, c.set]))
   lastSets = [...sets]
   const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
-  return `<div class="row filterbar"><input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">${faButton()}</div>${panel(active, `
+  const parts = { search: `<input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">`, btn: fbtn(active) }
+  const inner = `
     ${setPicker(filters, [...sets])}
     ${rarityPicker()}
     ${select('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
@@ -434,14 +473,17 @@ function filterBar(all) {
     ${select('mark', 'Mis marcas', [['fav', 'Favoritas'], ['wish', 'En wishlist'], ['trade', 'Para cambiar'], ['dupes', 'Repetidas']])}
     ${select('max', 'Cualquier precio', ['1', '2', '5', '10', '20', '50', '100'].map(n => [n, `Hasta ${n} €`]))}
     <select data-f="lang" aria-label="Idioma">${langSelect().replace(/^<select[^>]*>|<\/select>$/g, '')}</select>
-    <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>
-    <button data-f-clear>Quitar filtros</button>`)}`
+    <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>`
+  parts.drawer = panel(active, inner)
+  parts.bar = `<div class="row ctl">${parts.search}${faButton()}${parts.btn}</div>${parts.drawer}`
+  return parts
 }
 function bindFilters(root, redraw) {
   bindPanel(root)
   bindRarity(root, redraw)
   bindSetPicker(root, filters, lastSets, redraw)
   const q = root.querySelector('[data-f-q]')
+  if (q) q.value = filters.q
   if (q) q.oninput = () => {
     filters.q = q.value
     const pos = q.selectionStart
@@ -478,7 +520,7 @@ function cardCell(c) {
 function drawSheet() {
   const list = sheetCards()
   $('#sheet').innerHTML = `<div class="row"><h2>${esc(sheet.title)}</h2><button data-act="close">Cerrar</button></div>
-    ${filterBar(sheet.cards)}
+    ${filterParts(sheet.cards).bar}
     <div class="row" style="margin-top:8px">
       <select id="sort">${[['rare', 'Más rara primero'], ['date', 'Más antigua primero'], ['new', 'Más reciente primero'], ['price', 'Más barata primero'], ['priceDesc', 'Más cara primero'], ['name', 'Por nombre'], ['number', 'Por número']].map(([v, n]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       ${sheet.slot ? '<button class="primary" data-act="cheap">Elegir la más barata</button>' : ''}
@@ -558,7 +600,7 @@ addEventListener('popstate', () => {
   if ($('#detail').open) {
     $('#detail').close()
     if ($('#sheet').open) { const top = $('#sheet').scrollTop; drawSheet(); $('#sheet').scrollTop = top } else render()
-  } else if ($('#sheet').open) { $('#sheet').close(); panelOpen = false; render() }
+  } else if ($('#sheet').open) { $('#sheet').close(); panelOpen = false; menuOpen = false; lockScroll(); render() }
 })
 for (const d of [$('#sheet'), $('#detail')]) d.addEventListener('cancel', e => { e.preventDefault(); closeSheet() })
 
@@ -666,14 +708,14 @@ function renderBinders() {
   $('#filters').innerHTML = ''
   const item = b => {
     const cards = binderCards(b)
-    return `<button class="box" style="width:100%;text-align:left" data-binder="${b.id}" ${b.builtin ? "data-builtin" : ""}><b>${esc(b.name)}</b><div class="mut">${BINDER_TYPES[b.type]}${b.lang ? ` · ${LANGS[b.lang][0]}` : ''} · ${cards.filter(c => state.owned[c.id]).length} / ${cards.length}</div></button>`
+    return `<button class="box" style="width:100%;text-align:left" data-binder="${b.id}" ${b.builtin ? "data-builtin" : ""}><b>${esc(b.name)}</b><div class="mut">${BINDER_TYPES[b.type]}${b.lang ? ` · ${LANGS[b.lang][0]}` : ''} · ${cards.filter(c => state.owned[c.id]).length} / ${cards.length}</div><div class="track"><i style="width:${cards.length ? Math.round(cards.filter(c => state.owned[c.id]).length / cards.length * 100) : 0}%"></i></div></button>`
   }
   $('#main').innerHTML = `<form class="box row" id="new">
       <input name="name" placeholder="Nombre del binder" required>
       <select name="type">${['manual', 'pokemon', 'type', 'set', 'illu'].map(k => `<option value="${k}">${BINDER_TYPES[k]}</option>`).join('')}</select>
       <select name="lang" aria-label="Idioma del binder" hidden><option value="">Cualquier idioma</option>${Object.entries(LANGS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join('')}</select>
       <select name="value" hidden></select>
-      <select name="size" aria-label="Vista"><option value="9">Hojas de 9</option><option value="12">Hojas de 12</option><option value="0">Lista</option></select>
+      <select name="size" aria-label="Vista"><option value="9">Hoja 9</option><option value="12">Hoja 12</option><option value="0">Lista</option></select>
       <button class="primary">Crear</button></form>
     ${BUILTIN.map(item).join('')}
     ${state.binders.map(item).join('')}`
@@ -695,7 +737,7 @@ function renderBinders() {
   }
 }
 
-let reorder = false, selPos = null, bTools = false
+let reorder = false, selPos = null
 function moveCard(i) {
   const a = findBinder(binder).cards
   if (selPos === null) { if (a[i]) selPos = i }
@@ -714,14 +756,17 @@ function renderBinder() {
   const all = binderCards(b), cards = applyFilters(all)
   const canSort = manual && cards.length === all.length && size > 0
   if (!canSort) { reorder = false; selPos = null }
-  $('#filters').innerHTML = `<div class="row"><button data-b="back">← Binders</button><b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</b>${sizeSelect(b.id)}</div>
-    <div class="row" style="margin-top:8px">${canSort ? `<button data-b="reorder" class="${reorder ? 'on' : ''}">${reorder ? '✓ Ordenando' : 'Ordenar'}</button><button data-b="page">+ Hoja</button>` : ''}${b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir</button>' : ''}${b.builtin ? '' : '<button data-b="delete">Borrar</button>'}</div>
-    <details class="filters" style="margin-top:8px" ${bTools ? 'open' : ''}><summary>${manual ? 'Añadir, buscar y filtrar' : 'Buscar y filtrar'}</summary>
-    ${manual ? '<div class="row" style="margin-top:8px"><input id="find" type="search" placeholder="Buscar carta para añadir (nombre)"></div>' : ''}
-    ${filterBar(all)}</details>`
-  $('#filters').querySelector('details').ontoggle = e => { bTools = e.target.open }
+  const fp = filterParts(all)
+  const tools = [canSort ? `<button data-b="reorder">${ICON.move} ${reorder ? 'Terminar de ordenar' : 'Ordenar cartas'}</button><button data-b="page">${ICON.plus} Añadir una hoja</button>` : '',
+    manual ? '<input id="find" type="search" placeholder="Buscar carta para añadir (nombre)">' : '',
+    b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir lista</button>' : '',
+    b.builtin ? '' : '<button data-b="delete" class="danger">Borrar binder</button>'].join('')
+  $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
+    ${reorder ? '<div class="notice">Toca una carta y luego su destino. Con ‹ › puedes cambiar de hoja. <button data-b="reorder">Listo</button></div>' : ''}
+    ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + fp.search)}
+    <div class="drawer menu ${menuOpen ? 'open' : ''}" data-drawer="m"><div class="dhead"><b>${esc(b.name)}</b><button data-fclose>Cerrar</button></div><div class="dbody col">${tools}</div></div>`
   bindFilters($('#filters'), () => { limit = 120; pageNo[b.id] = 0; renderBinder() })
-  $('#count').textContent = `${cards.filter(c => state.owned[c.id]).length} / ${cards.length}`
+  setProgress(cards.filter(c => state.owned[c.id]).length, cards.length)
   const colored = c => manual || b.builtin || state.owned[c.id]
   const tile = (c, i) => {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
@@ -811,6 +856,7 @@ function toast(text, label, action) {
 let lastY = 0
 addEventListener('scroll', () => {
   const header = document.querySelector('header'), y = Math.max(0, scrollY)
+  if (panelOpen || menuOpen) return
   if (y < 60) header.classList.remove('hide')
   else if (Math.abs(y - lastY) < 8) return
   else header.classList.toggle('hide', !document.body.classList.contains('paged') && y > lastY && document.activeElement?.type !== 'search')
@@ -820,12 +866,13 @@ addEventListener('scroll', () => {
 $('#nav').onclick = e => {
   const b = e.target.closest('button')
   if (!b || !DB) return
-  view = b.dataset.view; binder = null; reorder = false; selPos = null; query = ''; limit = 120; panelOpen = false
+  view = b.dataset.view; binder = null; reorder = false; selPos = null; query = ''; limit = 120; panelOpen = false; menuOpen = false
   document.querySelector('header').classList.remove('hide')
   render(); scrollTo(0, 0)
 }
 document.querySelector('header').addEventListener('click', e => {
   const act = e.target.closest('[data-b]')?.dataset.b
+  if (act) { menuOpen = false; lockScroll() }
   if (act === 'back') { binder = null; reorder = false; selPos = null; render() }
   if (act === 'delete' && confirm('¿Borrar este binder?')) { state.binders = state.binders.filter(b => b.id !== binder); binder = null; save(); render() }
   if (act === 'reorder') { reorder = !reorder; selPos = null; renderBinder() }
@@ -877,15 +924,9 @@ init().catch(err => { console.error(err); $('#main').innerHTML = '<p class="empt
 
 /* ---------- hojas que caben enteras en pantalla ---------- */
 function fitPages() {
-  const grid = document.querySelector('.grid.page'), header = document.querySelector('header'), nav = document.querySelector('nav')
-  document.body.classList.toggle('paged', !!grid)
+  const nav = document.querySelector('nav')
+  document.body.classList.toggle('paged', !!document.querySelector('.grid.page'))
   document.documentElement.style.setProperty('--nav', nav.offsetHeight + 'px')
-  if (!grid) return
-  header.classList.remove('hide')
-  const pager = document.querySelector('.pager'), main = $('#main')
-  const used = header.offsetHeight + nav.offsetHeight + (pager ? pager.offsetHeight + 10 : 0) + 20 + 4
-  main.style.setProperty('--ph', Math.max(300, innerHeight - used) + 'px')
 }
 new MutationObserver(fitPages).observe($('#main'), { childList: true })
-new ResizeObserver(fitPages).observe(document.querySelector('header'))
 addEventListener('resize', fitPages)
