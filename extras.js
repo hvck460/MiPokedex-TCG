@@ -72,8 +72,8 @@ function renderStats() {
   const types = Object.entries(TYPES).map(([k, n]) => [n, owned.filter(c => c.type === k).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
   const maxType = Math.max(1, ...types.map(x => x[1]))
   const size = new Map(), mine = new Map()
-  for (const c of CARDS) size.set(c.sk, (size.get(c.sk) || 0) + 1)
-  for (const c of owned) mine.set(c.sk, (mine.get(c.sk) || 0) + 1)
+  for (const c of CARDS) size.set(c.sg, (size.get(c.sg) || 0) + 1)
+  for (const c of owned) mine.set(c.sg, (mine.get(c.sg) || 0) + 1)
   const sets = [...mine].sort((a, b) => b[1] / size.get(b[0]) - a[1] / size.get(a[0]) || b[1] - a[1]).slice(0, 20)
   $('#main').innerHTML = `<div class="box"><div class="big-number">${eur(value)}</div>
       <div class="mut">${copies} copias · ${owned.length} cartas distintas${unpriced ? ` · ${unpriced} sin precio` : ''}</div>

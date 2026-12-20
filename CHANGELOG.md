@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.2.2
+- El filtro «Solo full art» aparece entre los filtros activos de binders y listas, con ✕ para quitarlo (antes se quedaba activo sin avisar).
+
+## 2.2.1
+- Las subsecciones de una expansión (Galerías, Shiny Vault, Classic Collection, Unown Collection) se unen a su expansión en binders, filtros y estadísticas.
+
 ## 2.2
 - Catálogo: formas regionales inválidas corregidas (Alolan Ninetales/Dugtrio, Rowlet & Alolan Exeggutor) y lista de formas regionales válidas en el script. Stamps y Shiny normales ya no son full art.
 - Generación: las formas regionales cuentan en la suya (Alola 7, Galar/Hisui 8, Paldea 9); las Megas en la 6 (las de Leyendas Z-A, en la 9).

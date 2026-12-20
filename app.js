@@ -1,6 +1,8 @@
 'use strict'
-const VERSION = '2.2'
-const NEWS = ['Binders y Pokédex con las cartas a color (las tuyas llevan ✓). Si prefieres el gris: Ajustes → Cartas que no tengo.',
+const VERSION = '2.2.2'
+const NEWS = ['Si un binder oculta cartas, ahora lo ves: el filtro «Solo full art» (y los demás) aparece arriba con una ✕ para quitarlo.',
+  'Binders por expansión: las subsecciones se unen a su expansión (Galería de Galar con Cenit Supremo, 30th Classic con 30th Celebration, Shiny Vaults, Trainer Galleries…).',
+  'Binders y Pokédex con las cartas a color (las tuyas llevan ✓). Si prefieres el gris: Ajustes → Cartas que no tengo.',
   'La carta que se enseña mientras no la tienes sigue tu orden: SIR > IR = CHR = promo full art > UR > SR > EX/V full art.',
   'Filtro por generación: las formas regionales cuentan en la suya (Alola 7, Galar y Hisui 8, Paldea 9). Stamps y baby shiny ya no son full art.',
   'Botón «Esto está mal» en cada carta, pantalla Salud del catálogo y punto de estado de conexiones (arriba a la derecha).',
@@ -55,6 +57,7 @@ async function init() {
   CARDS = DB.cards.map(([sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt]) =>
     ({ id: sk + '|' + localId, set: DB.sets[sk], sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt }))
   CARDS = applyFixes(CARDS)
+  for (const c of CARDS) c.sg = setGroup(c.sk)
   CARDS.sort((a, b) => (a.set.date || '9999').localeCompare(b.set.date || '9999') || a.set.asia - b.set.asia || a.sk.localeCompare(b.sk) || a.localId.localeCompare(b.localId, undefined, { numeric: true }))
   CARDS.forEach((c, i) => { BYID.set(c.id, c); c.i = i })
   buildGroups()
@@ -67,6 +70,10 @@ async function init() {
   if (typeof syncPull === 'function') syncPull()
 }
 
+// Subsecciones que se tratan como parte de su expansión (Galería de Galar → Zenit Supremo, etc.)
+const PARENT = { 'w:sma': 'w:sm115', 'w:swsh4.5sv': 'w:swsh4.5', 'w:cel25cc': 'w:cel25', 'w:swsh9tg': 'w:swsh9', 'w:swsh10tg': 'w:swsh10',
+  'w:swsh11tg': 'w:swsh11', 'w:swsh12tg': 'w:swsh12', 'w:swsh12.5gg': 'w:swsh12.5', 'w:30th-c': 'w:30th', 'w:exu': 'w:ex10' }
+const setGroup = sk => PARENT[sk] && DB.sets[PARENT[sk]] ? PARENT[sk] : sk
 function buildSlots() {
   const dex = new Map(), mega = new Map()
   const add = (map, key, slot, card) => {
@@ -95,7 +102,7 @@ const rarity = c => c.rarity && c.rarity !== 'None' ? c.rarity : 'Sin rareza'
 const inRarity = c => !state.rar.length || state.rar.includes(rarity(c))
 const REGIONS = [['west', 'Internacional'], ['ja', 'Japonés'], ['zh', 'Chino']]
 const regionOf = k => k[0] === 'w' ? 'west' : k[0] === 'a' ? 'ja' : 'zh'
-const setHit = (c, sel) => (!sel.regions.length || sel.regions.includes(regionOf(c.sk))) && (!sel.sets.length || sel.sets.includes(c.sk))
+const setHit = (c, sel) => (!sel.regions.length || sel.regions.includes(regionOf(c.sk))) && (!sel.sets.length || sel.sets.some(k => setGroup(k) === c.sg))
 const setCount = sel => sel.regions.length + sel.sets.length
 const inSet = c => setHit(c, mset)
 const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
@@ -371,14 +378,15 @@ function bindSetPicker(root, sel, entries, redraw) {
 }
 const LATIN = /[A-Za-z]{3,}/
 const latinName = s => LATIN.test(s.name) || !s.alt ? '' : s.alt.split(' | ').filter(a => LATIN.test(a)).pop() || ''
-const setLabel = ([k, s]) => [k, `${s.name}${latinName(s) ? ' · ' + latinName(s) : ''} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
+const KIDS = new Set(Object.values(PARENT))
+const setLabel = ([k, s]) => [k, `${s.name}${latinName(s) ? ' · ' + latinName(s) : ''}${KIDS.has(k) ? ' + subconjuntos' : ''} (${[s.date.slice(0, 4), k.startsWith('t:') ? 'chino trad.' : k.startsWith('c:') ? 'chino simpl.' : s.asia ? 'asiática' : ''].filter(Boolean).join(', ')})`]
 function dexSets() {
-  const keys = state.lang && new Set(CARDS.filter(c => c.langs.includes(state.lang)).map(c => c.sk))
-  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
+  const keys = state.lang && new Set(CARDS.filter(c => c.langs.includes(state.lang)).map(c => c.sg))
+  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && !PARENT[k] && (!keys || keys.has(k)))
 }
 function setOptions(lang) {
-  const keys = lang && new Set(CARDS.filter(c => c.langs.includes(lang)).map(c => c.sk))
-  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && (!keys || keys.has(k)))
+  const keys = lang && new Set(CARDS.filter(c => c.langs.includes(lang)).map(c => c.sg))
+  return Object.entries(DB.sets).filter(([k, s]) => s.serie !== 'tcgp' && !PARENT[k] && (!keys || keys.has(k)))
     .sort((a, b) => b[1].date.localeCompare(a[1].date)).map(setLabel)
 }
 
@@ -516,9 +524,9 @@ function filterParts(all) {
   const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
   const series = new Map()
   all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
-  const sets = new Map(all.map(c => [c.sk, c.set]))
+  const sets = new Map(all.map(c => [c.sg, DB.sets[c.sg] || c.set]))
   lastSets = [...sets]
-  const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
+  const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide, state.fa].filter(Boolean).length
   const parts = { search: `<input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">`, btn: fbtn(active) }
   const chips = (key, label, values) => `<div class="fsec"><h4>${label}</h4><div class="cwrap">${values.map(([v, n]) => `<button class="chip ${filters[key] === v ? 'on' : ''}" data-fc="${key}" data-v="${esc(v)}">${esc(n)}</button>`).join('')}</div></div>`
   const langs = `<div class="fsec"><h4>Idioma de la carta</h4><div class="cwrap">${[['', 'Cualquiera'], ...Object.entries(LANGS).map(([k, [n]]) => [k, n])].map(([k, n]) => `<button class="chip ${state.lang === k ? 'on' : ''}" data-fl="${k}">${n}</button>`).join('')}</div></div>`
@@ -541,6 +549,7 @@ function filterParts(all) {
   if (state.lang) act.push(['lang', LANGS[state.lang]?.[0] || state.lang])
   for (const k of Object.keys(KEYS)) if (filters[k]) act.push([k, KEYS[k](filters[k])])
   if (setCount(filters)) act.push(['sets', `Expansiones (${setCount(filters)})`])
+  if (state.fa) act.push(['fa', 'Solo full art'])
   if (state.rar.length) act.push(['rar', `Rarezas (${state.rar.length})`])
   if (state.noImgHide) act.push(['img', 'Solo con imagen'])
   parts.act = act.length ? `<div class="actbar">${act.map(([k, n]) => `<button class="chip on" data-xclr="${k}">${esc(n)} ✕</button>`).join('')}</div>` : ''
@@ -568,6 +577,7 @@ function bindFilters(root, redraw) {
     if (k === 'lang') state.lang = ''
     else if (k === 'sets') { filters.sets = []; filters.regions = [] }
     else if (k === 'rar') state.rar = []
+    else if (k === 'fa') state.fa = false
     else if (k === 'img') state.noImgHide = false
     else filters[k] = ''
     save(); redraw()
@@ -785,7 +795,7 @@ function binderCards(b) {
   const test = {
     pokemon: c => c.forms.some(f => f[0] === +b.value),
     type: c => c.type === b.value,
-    set: c => c.sk === b.value,
+    set: c => c.sg === setGroup(b.value),
     illu: c => c.illu === b.value,
   }[b.type]
   const list = CARDS.filter(c => test(c) && (!b.lang || c.langs.includes(b.lang)))

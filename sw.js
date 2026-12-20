@@ -1,5 +1,5 @@
 // Cambia VERSION (y la de app.js) en cada entrega para que salte el aviso de actualización
-const VERSION = 'mpdx-2.2'
+const VERSION = 'mpdx-2.2.2'
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'grupos.js', 'mejoras.js', 'cardtrader.js', 'extras.js', 'api.js', 'catalog.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))))
 self.addEventListener('message', e => e.data === 'skip' && self.skipWaiting())
