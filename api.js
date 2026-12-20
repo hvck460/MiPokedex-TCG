@@ -30,7 +30,9 @@ function cloudIndex() {
     for (const part of d.parts) if (part) for (const [gid, pids] of Object.entries(part)) if (pids) for (const p of pids) map.set(p, +gid)
     const idx = { map, ready: d.ready, total: d.total, at: d.at }
     // Sin índice, incompleto o de hace más de una semana: se (re)construye en segundo plano, una vez por sesión
-    if (!building && (d.ready < d.total || !d.total || Date.now() - d.at > 7 * DAY)) cloudBuild(true).catch(() => {})
+    // Solo se reconstruye solo si falta algo y como mucho una vez cada 20 horas (cada escritura cuenta para el límite diario de KV)
+    const last = load('mpdx-build', 0)
+    if (!building && (d.ready < d.total || !d.total) && Date.now() - last > 20 * 36e5) { store('mpdx-build', Date.now()); cloudBuild(true).catch(() => {}) }
     return idx
   }).catch(e => { idxPromise = null; throw e })
 }

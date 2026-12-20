@@ -84,52 +84,44 @@ export default {
         return json({ usdEur: rate }, 200, cors, { 'Cache-Control': 'public, max-age=21600' })
       }
 
-      // Construye el índice por pasos: step=0 refresca la lista de grupos; cada paso guarda STEP grupos
+      // Construye el índice por pasos: step=0 refresca la lista de grupos; cada paso guarda STEP grupos.
+      // Solo se escribe 1 clave por paso y, si ya existe, no se vuelve a escribir (el plan gratis permite 1.000 escrituras al día).
       if (url.pathname === '/index') {
         const step = Math.max(0, parseInt(url.searchParams.get('step')) || 0)
         const list = await groupList(env, step === 0)
         const total = Math.ceil(list.length / STEP)
         if (step >= total) return json({ step, total, done: true }, 200, cors)
-        const part = {}
-        await Promise.all(list.slice(step * STEP, step * STEP + STEP).map(async ([gid, cat]) => {
-          try {
-            const p = await fetchGroup(cat, gid)
-            part[gid] = Object.keys(p).map(Number)
-            await env.KV.put(`g:${gid}`, JSON.stringify({ at: Date.now(), cat, p }), { expirationTtl: 3 * 86400 })
-          } catch { part[gid] = null } // el grupo falla: se reintentará en la próxima ronda
-        }))
-        await env.KV.put(`i:${step}`, JSON.stringify(part), { expirationTtl: 30 * 86400 })
-        if (step + 1 >= total) await env.KV.put('index-at', String(Date.now()), { expirationTtl: 30 * 86400 })
+        const key = `i:${list.length}:${step}`
+        if (!(await env.KV.get(key))) {
+          const part = {}
+          await Promise.all(list.slice(step * STEP, step * STEP + STEP).map(async ([gid, cat]) => {
+            try { part[gid] = Object.keys(await fetchGroup(cat, gid)).map(Number) } catch { part[gid] = null }
+          }))
+          await env.KV.put(key, JSON.stringify(part), { expirationTtl: 30 * 86400 })
+        }
         return json({ step, total, done: step + 1 >= total }, 200, cors)
       }
 
       if (url.pathname === '/index.json') {
         const list = await env.KV.get('groups', 'json')
-        if (!list) return json({ total: 0, parts: [] }, 200, cors, { 'Cache-Control': 'no-store' })
+        if (!list) return json({ total: 0, ready: 0, at: 0, parts: [] }, 200, cors, { 'Cache-Control': 'no-store' })
         const total = Math.ceil(list.length / STEP)
-        const parts = await Promise.all(Array.from({ length: total }, (_, k) => env.KV.get(`i:${k}`)))
+        const parts = await Promise.all(Array.from({ length: total }, (_, k) => env.KV.get(`i:${list.length}:${k}`)))
         const ready = parts.filter(Boolean).length
         // Se concatena el texto tal cual para no gastar CPU en reconstruir el JSON
-        const body = `{"total":${total},"ready":${ready},"at":${Number(await env.KV.get('index-at')) || 0},"parts":[${parts.map(p => p || 'null').join(',')}]}`
+        const body = `{"total":${total},"ready":${ready},"at":${ready === total ? 1 : 0},"parts":[${parts.map(p => p || 'null').join(',')}]}`
         return json(body, 200, cors, { 'Cache-Control': ready === total ? 'public, max-age=43200' : 'no-store' })
       }
 
       if (url.pathname === '/group') {
+        // Sin escribir en KV: tcgcsv es estático y rápido, y la app ya guarda los precios 24 h en el móvil.
         const gid = parseInt(url.searchParams.get('g'))
         if (!gid) return json({ error: 'g' }, 400, cors)
-        const hit = await env.KV.get(`g:${gid}`, 'json')
-        if (hit && Date.now() - hit.at < GROUP_TTL * 1000) return json({ p: hit.p, at: hit.at }, 200, cors, { 'Cache-Control': 'public, max-age=3600' })
         const list = await groupList(env)
-        const cat = (list.find(g => g[0] === gid) || [])[1] || (hit && hit.cat)
+        const cat = (list.find(g => g[0] === gid) || [])[1]
         if (!cat) return json({ error: 'grupo desconocido' }, 404, cors)
-        try {
-          const p = await fetchGroup(cat, gid), at = Date.now()
-          await env.KV.put(`g:${gid}`, JSON.stringify({ at, cat, p }), { expirationTtl: 3 * 86400 })
-          return json({ p, at }, 200, cors, { 'Cache-Control': 'public, max-age=3600' })
-        } catch (e) {
-          if (hit) return json({ p: hit.p, at: hit.at, old: true }, 200, cors) // mejor un precio de ayer que ninguno
-          throw e
-        }
+        const p = await fetchGroup(cat, gid)
+        return json({ p, at: Date.now() }, 200, cors, { 'Cache-Control': 'public, max-age=3600' })
       }
 
       if (url.pathname === '/sync/get' || url.pathname === '/sync/put') {

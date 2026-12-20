@@ -1,10 +1,10 @@
 'use strict'
-const VERSION = '2.0'
-const NEWS = ['Worker propio: precios de TCGplayer (también cartas japonesas) e imágenes de reserva. Se configura en Ajustes.',
-  'El precio que se ve es siempre el más barato entre Cardmarket, TCGplayer y CardTrader, y el detalle dice en qué tienda.',
-  'Si una imagen no carga, se prueba por el Worker antes de darla por perdida.',
-  'Botón de diagnóstico en Ajustes: te dice qué fuente de datos falla.',
-  'Sincronización entre dispositivos con un código (como en BacklogMGR): móvil y otros aparatos comparten tu colección.']
+const VERSION = '2.1'
+const NEWS = ['Un solo arte, varios idiomas: la misma carta en internacional, japonés y chino sale una vez y eliges el idioma dentro del detalle.',
+  'Filtros rehechos: chips, idioma a un toque y los filtros activos a la vista (con ✕ para quitarlos).',
+  'Binders por Pokémon, tipo o ilustrador con idioma, y lista de binders nueva con previsualización y progreso.',
+  'Catálogo corregido: duplicados fusionados, cartas mal asignadas arregladas y 150 más con su número de Pokédex.',
+  'Sincronización entre dispositivos y precios del Worker (ya en la 2.0).']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -52,6 +52,7 @@ async function init() {
     ({ id: sk + '|' + localId, set: DB.sets[sk], sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt }))
   CARDS.sort((a, b) => (a.set.date || '9999').localeCompare(b.set.date || '9999') || a.set.asia - b.set.asia || a.sk.localeCompare(b.sk) || a.localId.localeCompare(b.localId, undefined, { numeric: true }))
   CARDS.forEach((c, i) => { BYID.set(c.id, c); c.i = i })
+  buildGroups()
   buildSlots()
   render()
   if (state.seen !== VERSION) showNews()
@@ -108,8 +109,11 @@ function images(c, want = state.lang) {
   const pref = c.set.asia ? [want, 'ja', 'zh-tw', 'zh-cn'] : [want, 'en', 'es']
   const langs = [...new Set([...pref, ...c.langs])].filter(l => c.langs.includes(l))
   const urls = langs.slice(0, 3).map(l => `https://assets.tcgdex.net/${l}/${c.set.serie}/${c.set.id}/${c.localId}/low.webp`)
+  const tcgImg = c.tcg ? [`https://product-images.tcgplayer.com/fit-in/437x437/${c.tcg}.jpg`, `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_200w.jpg`] : []
+  // En sets asiáticos las imágenes de TCGdex a veces no corresponden a la carta: manda la de TCGplayer (por id de producto)
+  if (c.set.asia && tcgImg.length) urls.unshift(...tcgImg)
   if (c.pt && !(want && want !== 'en')) urls.splice(1, 0, `https://images.pokemontcg.io/${c.pt}.png`)
-  if (c.tcg) urls.push(`https://product-images.tcgplayer.com/fit-in/437x437/${c.tcg}.jpg`, `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_200w.jpg`)
+  if (!c.set.asia) urls.push(...tcgImg)
   const list = urls.map(encodeURI)
   return typeof cloudOn === 'function' && cloudOn() ? list.concat(list.slice(0, 3).map(cloudImg)) : list
 }
@@ -191,6 +195,8 @@ async function getPrices(cards, onEach) {
 const eur = n => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 const priceText = p => !p ? '…' : p.failed ? 'Sin conexión con los precios' :
   p.low ? `desde ${eur(p.low)}` + (p.trend ? ` <span class="mut">tendencia ${eur(p.trend)}</span>` : '') : 'Sin precio en Cardmarket'
+const variantStrip = c => c.vs.length < 2 ? '' : `<div class="vars" role="group" aria-label="Idioma de la carta">${c.vs.map(x =>
+  `<button class="chip ${x === c ? 'on' : ''}" data-var="${esc(x.id)}">${['Internacional', 'Japonés', 'Chino trad.', 'Chino simp.'][x.fam]}${qty(x.id) ? ' ✓' : ''}<small>${shortPrice(prices[x.id])}</small></button>`).join('')}</div>`
 const cheapHtml = p => { const b = cheap(p); return !p ? 'Buscando precios…' : b ? `Más barato: <b>${eur(b.v)}</b> en ${b.store}` : p.failed ? 'Sin conexión con los precios' : 'Sin precio en ninguna tienda' + (typeof cloudOn === 'function' && !cloudOn() ? ' <span class="mut">(conecta tu Worker en Ajustes para más tiendas)</span>' : '')}
 function cmLink(c) {
   // Siempre en inglés: con el nombre del Pokémon salen todas sus versiones de esa expansión
@@ -401,14 +407,11 @@ function slotState(s) {
 }
 const slotCard = s => slotState(s).card
 // Con el idioma en japonés o chino, enseñamos la misma carta en ese idioma si existe
-const ASIAN = { ja: 'a', 'zh-tw': 't', 'zh-cn': 'c' }
-function variant(c, s) {
-  const l = state.lang, p = ASIAN[l]
-  if (!c || !p || c.sk[0] === p || c.langs.includes(l)) return c
-  const t = Date.parse(c.set.date) || 0
-  const near = s.cards.filter(x => x.sk[0] === p && !noImg.has(x.id) && Math.abs((Date.parse(x.set.date) || 0) - t) < 200 * 864e5)
-  const same = near.filter(x => c.illu ? x.illu === c.illu : rank(x) === rank(c))
-  return same.sort((a, b) => Math.abs(Date.parse(a.set.date) - t) - Math.abs(Date.parse(b.set.date) - t))[0] || c
+// Con un idioma elegido, enseñamos la misma carta en ese idioma si existe (agrupadas por arte en grupos.js)
+function variant(c) {
+  const l = state.lang
+  if (!c || !l || c.langs.includes(l) || c.vs.length < 2) return c
+  return c.vs.find(x => x.langs.includes(l) && !noImg.has(x.id)) || c
 }
 function toggleSlotOwned(s) {
   const c = slotCard(s)
@@ -485,21 +488,32 @@ function filterParts(all) {
   lastSets = [...sets]
   const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide].filter(Boolean).length
   const parts = { search: `<input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">`, btn: fbtn(active) }
+  const chips = (key, label, values) => `<div class="fsec"><h4>${label}</h4><div class="cwrap">${values.map(([v, n]) => `<button class="chip ${filters[key] === v ? 'on' : ''}" data-fc="${key}" data-v="${esc(v)}">${esc(n)}</button>`).join('')}</div></div>`
+  const langs = `<div class="fsec"><h4>Idioma de la carta</h4><div class="cwrap">${[['', 'Cualquiera'], ...Object.entries(LANGS).map(([k, [n]]) => [k, n])].map(([k, n]) => `<button class="chip ${state.lang === k ? 'on' : ''}" data-fl="${k}">${n}</button>`).join('')}</div></div>`
   const inner = `
-    ${setPicker(filters, [...sets])}
-    ${rarityPicker()}
-    ${select('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
-    ${select('type', 'Tipo', unique(c => c.type).map(k => [k, TYPES[k] || k]))}
-    ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
-    ${select('year', 'Año', unique(c => c.set.date.slice(0, 4)).sort().reverse().map(y => [y, y]))}
-    ${select('illu', 'Ilustrador', unique(c => c.illu).sort().map(n => [n, n]))}
-    ${select('have', 'Tengo y faltan', [['yes', 'Las que tengo'], ['no', 'Me faltan']])}
-    ${select('mark', 'Mis marcas', [['fav', 'Favoritas'], ['wish', 'En wishlist'], ['trade', 'Para cambiar'], ['dupes', 'Repetidas']])}
-    ${select('max', 'Cualquier precio', ['1', '2', '5', '10', '20', '50', '100'].map(n => [n, `Hasta ${n} €`]))}
-    <select data-f="lang" aria-label="Idioma">${langSelect().replace(/^<select[^>]*>|<\/select>$/g, '')}</select>
-    <label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar sin imagen</label>`
+    ${langs}
+    ${chips('have', 'Mi colección', [['yes', 'Las que tengo'], ['no', 'Me faltan']])}
+    ${chips('mark', 'Mis marcas', [['fav', 'Favoritas'], ['wish', 'Wishlist'], ['trade', 'Para cambiar'], ['dupes', 'Repetidas']])}
+    <div class="fsec">${rarityPicker()}</div>
+    <div class="fsec">${setPicker(filters, [...sets])}</div>
+    ${chips('kind', 'Versión', unique(kind).map(k => [k, k === 'normal' ? 'Normal' : k]))}
+    ${chips('type', 'Tipo', unique(c => c.type).map(k => [k, TYPES[k] || k]))}
+    ${chips('max', 'Precio', ['1', '2', '5', '10', '20', '50', '100'].map(n => [n, `≤ ${n} €`]))}
+    <div class="fsec"><h4>Época, año e ilustrador</h4><div class="fgrid">
+      ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
+      ${select('year', 'Año', unique(c => c.set.date.slice(0, 4)).sort().reverse().map(y => [y, y]))}
+      ${select('illu', 'Ilustrador', unique(c => c.illu).sort().map(n => [n, n]))}</div></div>
+    <div class="fsec"><label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar las que no tienen imagen</label></div>`
+  const KEYS = { have: v => v === 'yes' ? 'Las que tengo' : 'Me faltan', mark: v => ({ fav: 'Favoritas', wish: 'Wishlist', trade: 'Para cambiar', dupes: 'Repetidas' })[v], kind: v => v === 'normal' ? 'Normal' : v, type: v => TYPES[v] || v, max: v => `≤ ${v} €`, serie: v => v, year: v => v, illu: v => v, q: v => `«${v}»` }
+  const act = []
+  if (state.lang) act.push(['lang', LANGS[state.lang]?.[0] || state.lang])
+  for (const k of Object.keys(KEYS)) if (filters[k]) act.push([k, KEYS[k](filters[k])])
+  if (setCount(filters)) act.push(['sets', `Expansiones (${setCount(filters)})`])
+  if (state.rar.length) act.push(['rar', `Rarezas (${state.rar.length})`])
+  if (state.noImgHide) act.push(['img', 'Solo con imagen'])
+  parts.act = act.length ? `<div class="actbar">${act.map(([k, n]) => `<button class="chip on" data-xclr="${k}">${esc(n)} ✕</button>`).join('')}</div>` : ''
   parts.drawer = panel(active, inner)
-  parts.bar = `<div class="row ctl">${parts.search}${faButton()}${parts.btn}</div>${parts.drawer}`
+  parts.bar = `<div class="row ctl">${parts.search}${faButton()}${parts.btn}</div>${parts.act}${parts.drawer}`
   return parts
 }
 function bindFilters(root, redraw) {
@@ -515,6 +529,17 @@ function bindFilters(root, redraw) {
     const again = document.querySelector('[data-f-q]')
     if (again) { again.focus(); again.setSelectionRange(pos, pos) }
   }
+  root.querySelectorAll('[data-fc]').forEach(el => el.onclick = () => { const k = el.dataset.fc; filters[k] = filters[k] === el.dataset.v ? '' : el.dataset.v; redraw() })
+  root.querySelectorAll('[data-fl]').forEach(el => el.onclick = () => { state.lang = el.dataset.fl; save(); redraw() })
+  root.querySelectorAll('[data-xclr]').forEach(el => el.onclick = () => {
+    const k = el.dataset.xclr
+    if (k === 'lang') state.lang = ''
+    else if (k === 'sets') { filters.sets = []; filters.regions = [] }
+    else if (k === 'rar') state.rar = []
+    else if (k === 'img') state.noImgHide = false
+    else filters[k] = ''
+    save(); redraw()
+  })
   root.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
     const key = el.dataset.f
     if (key === 'lang') state.lang = el.value
@@ -529,7 +554,7 @@ function bindFilters(root, redraw) {
 }
 
 const sheetCards = () => {
-  const list = applyFilters(sheet.cards)
+  const list = collapse(applyFilters(sheet.cards))
   const price = c => cheapV(prices[c.id]) || Infinity
   const sorts = { rare: rarer, price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (cheapV(prices[b.id]) || -1) - (cheapV(prices[a.id]) || -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
   return sorts[state.sort] ? [...list].sort(sorts[state.sort]) : list
@@ -538,7 +563,7 @@ const shortPrice = p => !p ? '…' : cheapV(p) ? eur(cheapV(p)) : '—'
 
 function cardCell(c) {
   const mark = (state.chosen[chosenKey(sheet.slot || { key: '' })] === c.id ? '★ ' : '') 
-  return `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}<span class="price">${mark}<b>${shortPrice(prices[c.id])}</b></span></button>`
+  return `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}${famBadge(c) ? `<span class="lg">${famBadge(c)}</span>` : ''}<span class="price">${mark}<b>${shortPrice(prices[c.id])}</b></span></button>`
 }
 
 function drawSheet() {
@@ -589,7 +614,7 @@ function openDetail(card, slot, fromBinder) {
   $('#detail').showModal()
   history.pushState({ sheet: 1 }, '')
   $('#detail').scrollTop = 0
-  getPrice(card).then(() => { if (detail?.card === card && $('#detail').open && document.activeElement?.tagName !== 'TEXTAREA') drawDetail() })
+  Promise.all(card.vs.map(getPrice)).then(() => { if (detail?.card === card && $('#detail').open && document.activeElement?.tagName !== 'TEXTAREA') drawDetail() })
 }
 function drawDetail() {
   const { card: c, slot: s, binder: b } = detail, p = prices[c.id], id = c.id, n = qty(id)
@@ -599,6 +624,7 @@ function drawDetail() {
       <div class="row" style="margin-top:8px"><select data-oc="cond" aria-label="Estado">${COND.map(([k, v]) => `<option value="${k}" ${(state.cond[id] || 'NM') === k ? 'selected' : ''}>${k} · ${v}</option>`).join('')}</select>
       <select data-oc="lang" aria-label="Idioma de mi copia"><option value="">Idioma sin indicar</option>${Object.entries(LANGS).map(([k, [name]]) => `<option value="${k}" ${state.olang[id] === k ? 'selected' : ''}>${name}</option>`).join('')}</select></div></div>`
   $('#detail').innerHTML = `<div class="row"><h2>${esc(c.name)}</h2><button data-act="close">Cerrar</button></div>
+    ${variantStrip(c)}
     <div class="big pic">${img(c, b?.lang)}</div>
     <div class="mut">${esc(c.set.name)} · ${esc(c.localId)}${c.set.date ? ' · ' + c.set.date.slice(0, 4) : ''}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
     <div class="box" id="cheapline">${cheapHtml(p)}</div>
@@ -647,6 +673,8 @@ $('#sheet').addEventListener('click', async e => {
 })
 
 $('#detail').addEventListener('click', e => {
+  const v = e.target.closest('[data-var]')
+  if (v) { const c = BYID.get(v.dataset.var); if (!c) return; detail.card = c; drawDetail(); getPrice(c).then(() => { if (detail?.card === c) drawDetail() }); return }
   const el = e.target.closest('[data-act]')
   if (!el) return
   const act = el.dataset.act, c = detail.card, id = c.id, toggle = (map, v = 1) => map[id] === undefined ? map[id] = v : delete map[id]
@@ -723,17 +751,25 @@ function binderCards(b) {
   const test = {
     pokemon: c => c.forms.some(f => f[0] === +b.value),
     type: c => c.type === b.value,
-    set: c => c.sk === b.value && (!b.lang || c.langs.includes(b.lang)),
+    set: c => c.sk === b.value,
     illu: c => c.illu === b.value,
   }[b.type]
-  return CARDS.filter(test)
+  const list = CARDS.filter(c => test(c) && (!b.lang || c.langs.includes(b.lang)))
+  // Con «cualquier idioma», el mismo arte en varios idiomas cuenta como una sola carta
+  return b.type === 'set' || b.lang ? list : collapse(list)
 }
 
 function renderBinders() {
   $('#filters').innerHTML = ''
   const item = b => {
-    const cards = binderCards(b)
-    return `<button class="box" style="width:100%;text-align:left" data-binder="${b.id}" ${b.builtin ? "data-builtin" : ""}><b>${esc(b.name)}</b><div class="mut">${BINDER_TYPES[b.type]}${b.lang ? ` · ${LANGS[b.lang][0]}` : ''} · ${cards.filter(c => state.owned[c.id]).length} / ${cards.length}</div><div class="track"><i style="width:${cards.length ? Math.round(cards.filter(c => state.owned[c.id]).length / cards.length * 100) : 0}%"></i></div></button>`
+    const cards = binderCards(b), own = cards.filter(c => state.owned[c.id]), pct = cards.length ? Math.round(own.length / cards.length * 100) : 0
+    const pv = (own.length ? own : cards).slice(0, 3)
+    return `<button class="bcard" data-binder="${b.id}" ${b.builtin ? 'data-builtin' : ''}>
+      <span class="stack">${pv.length ? pv.map(c => `<span class="pv ${own.length ? 'on' : ''}">${img(c)}</span>`).join('') : '<span class="pv none"></span>'}</span>
+      <span class="binfo"><b>${esc(b.name)}</b>
+        <span class="tags"><span class="tag">${BINDER_TYPES[b.type]}</span>${b.lang ? `<span class="tag">${LANGS[b.lang][0]}</span>` : ''}</span>
+        <span class="track"><i style="width:${pct}%"></i></span>
+        <small>${own.length} / ${cards.length} · ${pct} %</small></span></button>`
   }
   $('#main').innerHTML = `<form class="box row" id="new">
       <input name="name" placeholder="Nombre del binder" required>
@@ -747,7 +783,7 @@ function renderBinders() {
   const form = $('#new')
   form.elements.type.onchange = form.elements.lang.onchange = () => {
     const type = form.elements.type.value, sel = form.elements.value
-    form.elements.lang.hidden = type !== 'set'
+    form.elements.lang.hidden = type === 'manual'
     const opts = options(type, form.elements.lang.value)
     sel.hidden = !opts.length
     sel.style.maxWidth = '100%'
@@ -756,7 +792,7 @@ function renderBinders() {
   form.onsubmit = e => {
     e.preventDefault()
     const f = form.elements, id = Date.now().toString(36)
-    state.binders.push({ id, name: f.name.value, type: f.type.value, value: f.value.value, lang: f.type.value === 'set' ? f.lang.value : '', cards: [] })
+    state.binders.push({ id, name: f.name.value, type: f.type.value, value: f.value.value, lang: f.type.value === 'manual' ? '' : f.lang.value, cards: [] })
     state.sizes[id] = +f.size.value
     save(); renderBinders()
   }
@@ -788,6 +824,7 @@ function renderBinder() {
     b.builtin ? '' : '<button data-b="delete" class="danger">Borrar binder</button>'].join('')
   $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
     ${reorder ? '<div class="notice">Toca una carta y luego su destino. Con ‹ › puedes cambiar de hoja. <button data-b="reorder">Listo</button></div>' : ''}
+    ${fp.act}
     ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + fp.search)}
     <div class="drawer menu ${menuOpen ? 'open' : ''}" data-drawer="m"><div class="dhead"><b>${esc(b.name)}</b><button data-fclose>Cerrar</button></div><div class="dbody col">${tools}</div></div>`
   bindFilters($('#filters'), () => { limit = 120; pageNo[b.id] = 0; renderBinder() })

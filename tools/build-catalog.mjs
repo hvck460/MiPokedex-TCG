@@ -171,6 +171,19 @@ function guessDex(c) {
       if (votes) return [Number(Object.entries(votes).sort((x, y) => y[1] - x[1])[0][0])]
     }
   }
+  // Segunda vuelta con nombres más raros: dueños («火箭队的»), formas («起源»), paréntesis, LV.X/BREAK y otros alfabetos
+  for (const n of Object.values(c.name)) {
+    let b = bare(n).replace(/[<＜\[（(].*?[>＞\]）)]/g, ' ').replace(/\s*(lv\.x|break|prime|legend|star|☆|◇|δ)$/i, '').replace(/\s+/g, ' ').trim()
+    b = bare(b)
+    const tries = [b, b.replace(/^.+的/, ''), b.replace(/^(起源|origin |邪恶|邪惡|光辉|光輝|暗黑|dark |light |rocket's )/, ''), b.replace(/^.+の/, '')]
+    for (const t of tries) { const v = t && byName.get(t); if (v) return [Number(Object.entries(v).sort((x, y) => y[1] - x[1])[0][0])] }
+    if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(b)) {
+      for (let i = 1; i < b.length - 1; i++) { const v = byName.get(b.slice(i)); if (v) return [Number(Object.entries(v).sort((x, y) => y[1] - x[1])[0][0])] }
+    } else {
+      const w = b.split(' ')
+      for (let k = w.length - 1; k >= 1; k--) { const v = byName.get(w.slice(0, k).join(' ')); if (v) return [Number(Object.entries(v).sort((x, y) => y[1] - x[1])[0][0])] }
+    }
+  }
   return []
 }
 
@@ -292,6 +305,35 @@ for (const col of chs.collections) {
 
 // El chino simplificado tiene expansiones propias: se quita la etiqueta de las fichas japonesas
 for (const c of cards) if (c[0].startsWith('a:') && c[4].includes('ja')) c[4] = c[4].filter(l => l !== 'zh-cn')
+
+// Duplicados con el mismo código y número (p. ej. Arceus AR1 en dos idiomas): una sola ficha con todos los idiomas
+{
+  const seen = new Map()
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i], k = c[0] + '|' + c[1], first = seen.get(k)
+    if (!first) { seen.set(k, c); continue }
+    // se queda la ficha más antigua de la lista (la última que visitamos al ir hacia atrás)
+    for (const l of first[4]) if (!c[4].includes(l)) c[4].push(l)
+    for (const x of first[8]) if (!c[8].includes(x)) c[8].push(x)
+    c[9] ||= first[9]; c[10] ||= first[10]; c[11] ||= first[11]
+    cards.splice(cards.indexOf(first), 1)
+    seen.set(k, c)
+  }
+}
+// Pokédex dudoso: si el nombre de una carta casi siempre va con otro número, se corrige (errores de la base, p. ej. un Lapras con el número de Magikarp)
+{
+  const bareName = n => String(n).replace(/\s*(VMAX|VSTAR|V-UNION|GX|EX|ex|V|BREAK|LV\.X|☆|◇)$/, '').trim().toLowerCase()
+  const votes = new Map()
+  for (const c of cards) if (c[3].length === 1) { const v = votes.get(bareName(c[2])) || {}; v[c[3][0][0]] = (v[c[3][0][0]] || 0) + 1; votes.set(bareName(c[2]), v) }
+  let fixed = 0
+  for (const c of cards) {
+    if (c[3].length !== 1 || !c[0].startsWith('w:')) continue
+    const v = votes.get(bareName(c[2])), tot = Object.values(v).reduce((a, b) => a + b, 0)
+    const [top, n] = Object.entries(v).sort((a, b) => b[1] - a[1])[0]
+    if (Number(top) !== c[3][0][0] && tot >= 3 && n / tot >= 0.8) { c[3] = formsOf(c[2], [Number(top)], c[6], c[0].slice(2), c[1]); fixed++ }
+  }
+  console.log('Pokédex corregido en', fixed, 'cartas')
+}
 
 const dexNames = Object.fromEntries(Object.entries(names).map(([d, m]) =>
   [d, Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]]))

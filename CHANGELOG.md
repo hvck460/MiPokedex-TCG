@@ -1,5 +1,19 @@
 # Cambios
 
+## 2.1 (ajuste)
+- Worker: muchas menos escrituras a KV (los precios ya no se guardan en KV y el índice no se reconstruye solo más de una vez cada 20 h).
+
+## 2.1
+- Mismo arte en varios idiomas = una sola carta (grupos.js): internacional, japonés y chino salen una vez en listas, búsqueda y binders; en el detalle eliges el idioma (cada versión conserva su id, tus marcas no cambian). Insignia INT · JP · TW · CN.
+- Filtros rehechos: idioma, colección, marcas, versión, tipo y precio con chips; filtros activos visibles con ✕.
+- Binders por Pokémon, tipo o ilustrador con idioma opcional («cualquier idioma» agrupa por arte).
+- Lista de binders nueva: previsualización de cartas, etiquetas y progreso.
+- Catálogo: duplicados fusionados (Arceus AR1–AR9), 3 Pokédex erróneos corregidos, ~150 cartas más con su número (nombres chinos con dueño o forma, sets tailandeses e indonesios).
+- tools/build-catalog.mjs incorpora esas correcciones.
+
+## 2.0.1
+- Imágenes de sets asiáticos: primero la de TCGplayer (por id de producto) y luego las de TCGdex, que a veces mostraban otra carta.
+
 ## 2.0
 - Worker propio (`tools/worker.js`, Cloudflare): precios de TCGplayer vía tcgcsv.com (incluye «Pokémon Japan»), cambio USD→EUR, imágenes de reserva y diagnóstico. Necesita un espacio KV enlazado con el nombre `KV`.
 - Nuevo `api.js` y sección «Worker» en Ajustes: guardar y probar (diagnóstico por fuente) y preparar precios.

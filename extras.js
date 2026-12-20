@@ -25,7 +25,7 @@ function renderSearch() {
   $('#lang').onchange = e => { state.lang = e.target.value; save(); searchLimit = 90; drawSearch() }
   drawSearch()
 }
-const miniCell = c => `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}<span class="price"><small>${esc(c.set.id)} ${esc(c.localId)}</small></span></button>`
+const miniCell = c => `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}${famBadge(c) ? `<span class="lg">${famBadge(c)}</span>` : ''}<span class="price"><small>${esc(c.set.id)} ${esc(c.localId)}</small></span></button>`
 function drawSearch() {
   const words = fold(sq).split(/[\s/]+/).filter(Boolean)
   if (!words.length && !sOwn) { $('#count').textContent = ''; return void ($('#main').innerHTML = '<p class="empty">Escribe un nombre, una expansión (SV2a), un ilustrador o un número.</p>') }
@@ -36,9 +36,10 @@ function drawSearch() {
     if ((sOwn && !state.owned[c.id]) || !inLang(c) || !words.every(w => hay[i].includes(w))) continue
     found.push(c)
   }
-  $('#count').textContent = `${found.length.toLocaleString('es-ES')} cartas`
-  $('#main').innerHTML = found.length ? `<div class="cgrid">${found.slice(0, searchLimit).map(miniCell).join('')}</div>
-    ${found.length > searchLimit ? '<button class="more" data-sq="more">Ver más</button>' : ''}` : '<p class="empty">No hay cartas con eso.</p>'
+  const shown = collapse(found)
+  $('#count').textContent = `${shown.length.toLocaleString('es-ES')} cartas`
+  $('#main').innerHTML = shown.length ? `<div class="cgrid">${shown.slice(0, searchLimit).map(miniCell).join('')}</div>
+    ${shown.length > searchLimit ? '<button class="more" data-sq="more">Ver más</button>' : ''}` : '<p class="empty">No hay cartas con eso.</p>'
   const more = $('[data-sq=more]')
   if (more) more.onclick = () => { searchLimit += 90; drawSearch() }
 }
