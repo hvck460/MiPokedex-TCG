@@ -6,6 +6,7 @@ const ACCENTS = ['#ffcb3d', '#ff7b7b', '#5aa9ff', '#4ecb8f', '#b48cff', '#ff8fc7
 function applyTheme() {
   const dark = state.theme === 'dark' || (state.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.documentElement.dataset.miss = state.gray ? 'gray' : 'color'
   document.documentElement.style.setProperty('--acc', state.acc || ACCENTS[0])
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#14151c' : '#f3f4f9')
 }
@@ -67,7 +68,7 @@ function renderStats() {
   const { value, unpriced } = collectionValue()
   const slots = SLOTS.dex, megas = SLOTS.mega
   const dexOwned = slots.filter(slotOwnedAny).length, megaOwned = megas.filter(slotOwnedAny).length
-  const gens = GENS.map(([a, z], i) => { const s = slots.filter(x => x.d >= a && x.d <= z); return bar(`Gen ${i + 1}`, s.filter(slotOwnedAny).length, s.length) }).join('')
+  const gens = GENS.map(([a, z], i) => { const s = slots.filter(x => slotGen(x) === i + 1); return bar(`Gen ${i + 1}`, s.filter(slotOwnedAny).length, s.length) }).join('')
   const types = Object.entries(TYPES).map(([k, n]) => [n, owned.filter(c => c.type === k).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
   const maxType = Math.max(1, ...types.map(x => x[1]))
   const size = new Map(), mine = new Map()

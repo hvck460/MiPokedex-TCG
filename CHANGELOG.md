@@ -1,5 +1,12 @@
 # Cambios
 
+## 2.2
+- Catálogo: formas regionales inválidas corregidas (Alolan Ninetales/Dugtrio, Rowlet & Alolan Exeggutor) y lista de formas regionales válidas en el script. Stamps y Shiny normales ya no son full art.
+- Generación: las formas regionales cuentan en la suya (Alola 7, Galar/Hisui 8, Paldea 9); las Megas en la 6 (las de Leyendas Z-A, en la 9).
+- Binders y Pokédex a color por defecto (ajuste para gris). Carta mostrada mientras no la tienes: SIR > IR = CHR = promo full art > UR > SR > EX/V full art. Misma regla en la previsualización de binders.
+- «Esto está mal» en cada carta, Salud del catálogo, estado de conexiones, vistas guardadas, «Ir a…», recordar hoja, modo rápido, imágenes sin conexión, hoja como imagen, elegidas más baratas.
+- Sincronización: se sube como mucho cada 90 s (menos escrituras en KV).
+
 ## 2.1 (ajuste)
 - Worker: muchas menos escrituras a KV (los precios ya no se guardan en KV y el índice no se reconstruye solo más de una vez cada 20 h).
 

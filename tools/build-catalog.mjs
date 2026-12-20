@@ -33,6 +33,10 @@ const ETB = { xyp: [148], smp: [70, 125, 210], swshp: [50, 76, 77, 87, 144, 229,
 // First Partner Illustration Collection: MEP 037-063 y sus japonesas, M-P 101-127
 const FIRST_PARTNER = { mep: [37, 63], 'M-P': [101, 127] }
 function fullArt(c, name, localId, date, extra) {
+  // Los «Stamp» (Reset Stamp, Unfair Stamp...) y los Shiny normales («baby shiny») no cuentan como full art
+  if (/(stamp|スタンプ|印章|圖章|图章)/i.test(name)) return 0
+  const rar = extra?.rarity || c.rarity || ''
+  if (/^(Shiny rare|Rare Shiny)$/i.test(rar) && !/(GX|VMAX|VSTAR|V-UNION)$|[^A-Za-z]V$/.test(name)) return 0
   const fp = FIRST_PARTNER[c.set.id], n = Number(localId.replace(/\D/g, ''))
   if (fp && n >= fp[0] && n <= fp[1]) return 1
   if (ETB[c.set.id]?.includes(Number(localId.replace(/\D/g, '')))) return 1
@@ -106,11 +110,31 @@ function classify(name, dex) {
 
 // Especies propias de una región (Obstagoon, Clodsire...): aunque la carta diga "de Galar", son su forma base
 const NATIVE = new Set([862, 863, 864, 865, 866, 867, 899, 900, 901, 902, 903, 904, 980])
+// Formas regionales que existen de verdad (región → especies). Cualquier otra combinación es un error de datos
+const REGIONAL = {
+  1: [19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105],
+  2: [52, 77, 78, 79, 80, 83, 110, 122, 144, 145, 146, 199, 222, 263, 264, 554, 555, 562, 618],
+  3: [58, 59, 100, 101, 157, 211, 215, 503, 549, 550, 570, 571, 628, 705, 706, 713, 724],
+  4: [128, 194],
+}
+const REGION_WORD = /^(alolan |galarian |hisuian |paldean |(アローラ|ガラル|ヒスイ|パルデア|阿羅拉|阿罗拉|伽勒爾|伽勒尔|洗翠|帕底亞|帕底亚|알로라|가라르|히스이|팔데아) ?)/
+const plain = p => bare(p).replace(REGION_WORD, '').replace(/^(mega |m |メガ)/, '')
+const topVote = v => v && Number(Object.entries(v).sort((x, y) => y[1] - x[1])[0][0])
 function formsOf(name, dex, type, setId, localId) {
   const parts = name.split(/\s*[&＆]\s*/)
-  return dex.map((d, i) => {
-    const f = classify(parts.length === dex.length ? parts[i] : dex.length === 1 ? name : '', d)
+  // En cartas de varios Pokémon (Rowlet & Alolan Exeggutor) el orden de dexId no siempre es el del nombre
+  const partOf = (d, i) => parts.length === dex.length ? (m => m.length === 1 ? m[0] : parts[i])(parts.filter(p => topVote(byName.get(plain(p))) === d)) : dex.length === 1 ? name : ''
+  return dex.map((d0, i) => {
+    let d = d0
+    const part = partOf(d, i)
+    const f = classify(part, d)
     if (NATIVE.has(d) || d >= 906) f.region = 0
+    if (f.region && !REGIONAL[f.region].includes(d)) {
+      // Dato de origen erróneo (p. ej. «阿羅拉 九尾» con el número de Snubbull): lo buscamos por el nombre sin la región
+      const alt = topVote(byName.get(plain(part)))
+      if (alt && REGIONAL[f.region].includes(alt)) d = alt
+      else f.region = 0
+    }
     // En la era XY el nombre no dice si es X o Y
     if (f.mega && !f.xy && d === 6) f.xy = type === 'Dragon' ? 1 : 2
     if (f.mega && !f.xy && d === 150 && setId === 'xy8') f.xy = ['63', '159'].includes(localId) ? 1 : ['64', '160'].includes(localId) ? 2 : 0

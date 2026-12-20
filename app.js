@@ -1,13 +1,17 @@
 'use strict'
-const VERSION = '2.1'
-const NEWS = ['Un solo arte, varios idiomas: la misma carta en internacional, japonés y chino sale una vez y eliges el idioma dentro del detalle.',
-  'Filtros rehechos: chips, idioma a un toque y los filtros activos a la vista (con ✕ para quitarlos).',
-  'Binders por Pokémon, tipo o ilustrador con idioma, y lista de binders nueva con previsualización y progreso.',
-  'Catálogo corregido: duplicados fusionados, cartas mal asignadas arregladas y 150 más con su número de Pokédex.',
-  'Sincronización entre dispositivos y precios del Worker (ya en la 2.0).']
+const VERSION = '2.2'
+const NEWS = ['Binders y Pokédex con las cartas a color (las tuyas llevan ✓). Si prefieres el gris: Ajustes → Cartas que no tengo.',
+  'La carta que se enseña mientras no la tienes sigue tu orden: SIR > IR = CHR = promo full art > UR > SR > EX/V full art.',
+  'Filtro por generación: las formas regionales cuentan en la suya (Alola 7, Galar y Hisui 8, Paldea 9). Stamps y baby shiny ya no son full art.',
+  'Botón «Esto está mal» en cada carta, pantalla Salud del catálogo y punto de estado de conexiones (arriba a la derecha).',
+  'Vistas guardadas de filtros, «Ir a…» un Pokémon, la app recuerda la hoja en la que estabas y modo rápido ⚡.',
+  'Guardar imágenes para usar sin conexión, hoja de binder como imagen y las elegidas más baratas que te faltan.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
+// Una forma regional cuenta en la generación donde se introdujo; las Megas, en la 6 (las nuevas de Leyendas Z-A, en la 9)
+const REG_GEN = { 1: 7, 2: 8, 3: 8, 4: 9 }
+const ZA_MEGAS = new Set([36, 71, 121, 149, 154, 160, 227, 478, 500, 530, 545, 560, 604, 609, 652, 655, 658, 668, 670, 687, 689, 691, 701, 718, 780, 870])
 const GENS = [[1, 151], [152, 251], [252, 386], [387, 493], [494, 649], [650, 721], [722, 809], [810, 905], [906, 1025]]
 const DAY = 864e5
 
@@ -15,7 +19,7 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def } catch { return def } }
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } }
-const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'rare', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false })
+const emptyState = () => ({ cond: {}, olang: {}, fav: {}, wish: {}, trade: {}, notes: {}, hist: [], sizes: {}, theme: 'auto', acc: '#ffcb3d', lastExport: 0, remind: 0, owned: {}, chosen: {}, binders: [], lang: '', sort: 'rare', seen: '', fa: false, faFix: {}, exFull: false, rar: [], noImgHide: false, gray: false, fix: {}, views: [] })
 let state = { ...emptyState(), ...load('mpdx-state', {}) }
 for (const k of Object.keys(state.chosen)) { // antes había una elección aparte para el modo full art: se unifican
   if (!k.endsWith('|fa')) continue
@@ -50,11 +54,14 @@ async function init() {
   DB = await (await fetch('catalog.json')).json()
   CARDS = DB.cards.map(([sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt]) =>
     ({ id: sk + '|' + localId, set: DB.sets[sk], sk, localId, name, forms, langs, illu, type, rarity, cm, tcg, fa, pt }))
+  CARDS = applyFixes(CARDS)
   CARDS.sort((a, b) => (a.set.date || '9999').localeCompare(b.set.date || '9999') || a.set.asia - b.set.asia || a.sk.localeCompare(b.sk) || a.localId.localeCompare(b.localId, undefined, { numeric: true }))
   CARDS.forEach((c, i) => { BYID.set(c.id, c); c.i = i })
   buildGroups()
   buildSlots()
+  navRestore()
   render()
+  updateConn()
   if (state.seen !== VERSION) showNews()
   startBackground()
   if (typeof syncPull === 'function') syncPull()
@@ -94,6 +101,19 @@ const inSet = c => setHit(c, mset)
 const passes = c => inLang(c) && inRarity(c) && (!state.fa || isFull(c))
 const RANK = { 'Mega Hyper Rare': 100, 'Special illustration rare': 95, 'Hyper rare': 92, 'Secret Rare': 90, 'Shiny Ultra Rare': 88, 'Mega Attack Rare': 87, 'Illustration rare': 85, 'Shiny rare VMAX': 84, 'Shiny rare V': 82, 'Shiny rare': 80, 'Amazing Rare': 78, 'Rare PRIME': 76, LEGEND: 76, 'Holo Rare VMAX': 75, 'Holo Rare VSTAR': 74, 'Ultra Rare': 72, 'Triple Rare': 70, 'Character Super Rare': 70, 'Radiant Rare': 68, 'ACE SPEC Rare': 66, 'Holo Rare V': 64, 'Double rare': 62, 'Rare Shining': 60, 'Character Rare': 58, 'Futuristic Rare': 56, 'RGB Rare': 56, 'Black White Rare': 56, 'Pikachu Rare': 56, 'Full Art Trainer': 55, 'Rare Holo LV.X': 54, 'Holo Rare': 50, 'Rare Holo': 48, 'Classic Collection': 45, Promo: 40, Rare: 35, Uncommon: 20, Common: 10 }
 const rank = c => RANK[c.rarity] ?? 0
+// Prioridad de la carta que se enseña mientras no la tienes:
+// SIR > IR = CHR = promo full art > UR > SR > EX full art = V full art (y el resto, por rareza)
+const FULL_EXV = /EX$|[^A-Za-z]V$|^V$/
+function tier(c) {
+  const r = (c.rarity || '').toLowerCase(), full = isFull(c)
+  if (r === 'special illustration rare') return 7
+  if (r === 'illustration rare' || /^character (super )?rare$/.test(r) || (full && r === 'promo')) return 6
+  if (/^(hyper rare|mega hyper rare|secret rare|shiny ultra rare)$/.test(r)) return 5
+  if (full && FULL_EXV.test(c.name)) return 3
+  if (r === 'ultra rare') return 4
+  return full ? 2 : 0
+}
+const better = (a, b) => tier(b) - tier(a) || rarer(a, b)
 const rarer = (a, b) => rank(b) - rank(a) || a.i - b.i
 const chosenKey = s => s.key
 const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -144,7 +164,10 @@ function imageFailed(el) {
     const st = s && slotState(s), other = st && !st.picked && !st.owned && st.card
     if (other && !noImg.has(other.id)) return void (el.parentNode.innerHTML = img(other))
   }
-  el.replaceWith(el.alt + ' (sin imagen)')
+  const c = BYID.get(el.dataset.id), ph = document.createElement('span')
+  ph.className = 'noimg'
+  ph.innerHTML = `<b>${esc(el.alt)}</b>${c ? `<small>${esc(c.set.en || c.set.name)} · ${esc(c.localId)}</small>` : ''}`
+  el.replaceWith(ph)
 }
 
 function parsePrice(data) {
@@ -213,8 +236,8 @@ function pageBar(key, total, size) {
   const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(pageNo[key] || 0, pages - 1)
   pageNo[key] = p
   return `<div class="pager" data-pager="${esc(key)}"><button data-pg="-1" ${p ? '' : 'disabled'} aria-label="Página anterior">‹</button>
-    <select data-pgsel aria-label="Página">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${i === p ? 'selected' : ''}>Hoja ${i + 1} de ${pages}</option>`).join('')}</select>
-    <button data-pg="1" ${p < pages - 1 ? '' : 'disabled'} aria-label="Página siguiente">›</button></div>`
+    <select data-pgsel aria-label="Página">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${i === p ? 'selected' : ''}>Hoja ${i + 1} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
+    <button data-pg="1" ${p < pages - 1 ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
 }
 const redraw = () => (view === 'dex' || view === 'mega') && !binder ? drawSlots() : view === 'search' ? drawSearch() : renderBinder()
 document.addEventListener('change', e => {
@@ -269,6 +292,7 @@ const langSelect = () => `<select id="lang" aria-label="Idioma"><option value=""
 
 let panelOpen = false // recordamos si el desplegable estaba abierto al redibujar
 function setProgress(a, b) {
+  if (typeof updateFab === 'function') updateFab()
   $('#count').textContent = b ? `${a} / ${b}` : ''
   const p = $('#prog')
   p.hidden = !b
@@ -367,6 +391,7 @@ function renderDex() {
   $('#filters').innerHTML = `<div class="row ctl">
     <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
     ${panel(nActive, `
+    ${viewsBox('dex')}
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
@@ -376,6 +401,10 @@ function renderDex() {
     ${setPicker(mset, dexSets())}
     ${rarityPicker()}`)}`
   bindPanel($('#filters'))
+  viewsBind('dex', () => ({ gen, have, ptype, form, picked, mset, rar: state.rar, lang: state.lang, fa: state.fa }), v => {
+    ;({ gen, have, ptype, form, picked, mset } = v); state.rar = v.rar || []; state.lang = v.lang || ''; state.fa = !!v.fa
+    pageNo[view] = 0; save(); renderDex()
+  })
   $('#filters [data-f-clear]').onclick = () => { gen = 0; have = ''; ptype = ''; form = ''; picked = ''; mset = { regions: [], sets: [] }; state.rar = []; state.lang = ''; state.fa = false; spQ = ''; pageNo[view] = 0; save(); renderDex() }
   bindSetPicker($('#filters'), mset, dexSets(), () => { pageNo[view] = 0; renderDex() })
   bindRarity($('#filters'), () => { pageNo[view] = 0; renderDex() })
@@ -400,9 +429,9 @@ function slotState(s) {
     const c = BYID.get(state.chosen[k])
     if (c && condOk(c)) return { card: c, picked: true }
   }
-  const own = s.cards.filter(c => state.owned[c.id] && condOk(c)).sort(rarer)[0]
+  const own = s.cards.filter(c => state.owned[c.id] && condOk(c)).sort(better)[0]
   if (own) return { card: own, picked: false, owned: true }
-  const ok = s.cards.filter(c => passes(c) && inSet(c) && !noImg.has(c.id)).sort((a, b) => (!!a.set.asia - !!b.set.asia) || rarer(a, b))
+  const ok = s.cards.filter(c => passes(c) && inSet(c) && !noImg.has(c.id)).sort((a, b) => tier(b) - tier(a) || (!!a.set.asia - !!b.set.asia) || rarer(a, b))
   return { card: ok[0] || s.cards.find(c => passes(c) && inSet(c)) || s.cards.find(condOk), picked: false }
 }
 const slotCard = s => slotState(s).card
@@ -429,12 +458,14 @@ function toggleCardOwned(c) {
   else { state.owned[c.id] = 1; if (!state.olang[c.id]) state.olang[c.id] = c.langs.includes(state.lang) ? state.lang : c.langs.length === 1 ? c.langs[0] : ''; save(); redraw(); toast(`${c.name}: marcada como obtenida.`, 'Deshacer', () => { delete state.owned[c.id]; save(); redraw() }) }
 }
 
+const dexGen = d => GENS.findIndex(([a, z]) => d >= a && d <= z) + 1
+const slotGen = s => s.r ? REG_GEN[s.r] : s.mega ? (ZA_MEGAS.has(s.d) ? 9 : 6) : dexGen(s.d)
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
 function drawSlots() {
   const q = query.trim().toLowerCase()
   const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length && !setCount(mset)) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
   const list = all.filter(s => {
-    if (gen && (s.d < GENS[gen - 1][0] || s.d > GENS[gen - 1][1])) return false
+    if (gen && slotGen(s) !== gen) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
     if (ptype && !s.cards.some(c => c.type === ptype)) return false
     if (form && view === 'dex' && s.r !== +form) return false
@@ -442,6 +473,7 @@ function drawSlots() {
     return !have || slotOwned(s) === (have === 'yes')
   })
   setProgress(all.filter(slotOwned).length, all.length)
+  lastSlots = list
   const size = sizeOf(view)
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
@@ -633,6 +665,7 @@ function drawDetail() {
       <button data-act="own" class="${n ? 'on' : ''}">${n ? '✓ La tengo' : 'La tengo'}</button>
       ${s ? `<button data-act="pick" class="${chosen ? 'on' : ''}">${chosen ? '★ En el binder' : 'Elegir'}</button>` : ''}
       <button data-act="add">+ Binder</button>
+      <button data-act="fix">Esto está mal</button>
       <button data-act="fa" class="${isFull(c) ? 'on' : ''}">${isFull(c) ? '✓ Es full art' : 'No es full art'}</button>
       <button data-act="fav" class="${state.fav[id] ? 'on' : ''}">${flag(state.fav[id], 'Favorita')}</button>
       <button data-act="wish" class="${id in state.wish ? 'on' : ''}">${flag(id in state.wish, 'Wishlist')}</button>
@@ -680,6 +713,7 @@ $('#detail').addEventListener('click', e => {
   const act = el.dataset.act, c = detail.card, id = c.id, toggle = (map, v = 1) => map[id] === undefined ? map[id] = v : delete map[id]
   if (act === 'close') return closeSheet()
   if (act === 'add') return addToBinder(id, el)
+  if (act === 'fix') return openFix(c)
   const first = () => { if (!state.olang[id]) state.olang[id] = c.langs.includes(state.lang) ? state.lang : c.langs.length === 1 ? c.langs[0] : '' }
   if (act === 'own') { if (qty(id)) { delete state.owned[id]; delete state.trade[id] } else { state.owned[id] = 1; first() } }
   if (act === 'plus') { state.owned[id] = qty(id) + 1 }
@@ -763,9 +797,9 @@ function renderBinders() {
   $('#filters').innerHTML = ''
   const item = b => {
     const cards = binderCards(b), own = cards.filter(c => state.owned[c.id]), pct = cards.length ? Math.round(own.length / cards.length * 100) : 0
-    const pv = (own.length ? own : cards).slice(0, 3)
+    const pv = [...own.sort(better), ...cards.filter(c => !state.owned[c.id]).sort((a, b) => tier(b) - tier(a) || (!!a.set.asia - !!b.set.asia) || rarer(a, b))].slice(0, 3)
     return `<button class="bcard" data-binder="${b.id}" ${b.builtin ? 'data-builtin' : ''}>
-      <span class="stack">${pv.length ? pv.map(c => `<span class="pv ${own.length ? 'on' : ''}">${img(c)}</span>`).join('') : '<span class="pv none"></span>'}</span>
+      <span class="stack">${pv.length ? pv.map(c => `<span class="pv ${state.owned[c.id] ? 'on' : ''}">${img(c)}</span>`).join('') : '<span class="pv none"></span>'}</span>
       <span class="binfo"><b>${esc(b.name)}</b>
         <span class="tags"><span class="tag">${BINDER_TYPES[b.type]}</span>${b.lang ? `<span class="tag">${LANGS[b.lang][0]}</span>` : ''}</span>
         <span class="track"><i style="width:${pct}%"></i></span>
@@ -821,13 +855,19 @@ function renderBinder() {
   const tools = [canSort ? `<button data-b="reorder">${ICON.move} ${reorder ? 'Terminar de ordenar' : 'Ordenar cartas'}</button><button data-b="page">${ICON.plus} Añadir una hoja</button>` : '',
     manual ? '<input id="find" type="search" placeholder="Buscar carta para añadir (nombre)">' : '',
     b.id === 'wish' || b.id === 'trade' ? '<button data-b="share">Compartir lista</button>' : '',
+    size ? '<button data-b="img">Compartir esta hoja como imagen</button>' : '',
+    '<button data-b="offline">Guardar imágenes para usar sin conexión</button>',
     b.builtin ? '' : '<button data-b="delete" class="danger">Borrar binder</button>'].join('')
   $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
     ${reorder ? '<div class="notice">Toca una carta y luego su destino. Con ‹ › puedes cambiar de hoja. <button data-b="reorder">Listo</button></div>' : ''}
     ${fp.act}
-    ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + fp.search)}
+    ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + viewsBox('binder') + fp.search)}
     <div class="drawer menu ${menuOpen ? 'open' : ''}" data-drawer="m"><div class="dhead"><b>${esc(b.name)}</b><button data-fclose>Cerrar</button></div><div class="dbody col">${tools}</div></div>`
   bindFilters($('#filters'), () => { limit = 120; pageNo[b.id] = 0; renderBinder() })
+  viewsBind('binder', () => ({ filters, rar: state.rar, lang: state.lang, fa: state.fa, noImg: state.noImgHide }), v => {
+    filters = { ...noFilters(), ...v.filters }; state.rar = v.rar || []; state.lang = v.lang || ''; state.fa = !!v.fa; state.noImgHide = !!v.noImg
+    pageNo[b.id] = 0; save(); renderBinder()
+  })
   setProgress(cards.filter(c => state.owned[c.id]).length, cards.length)
   const colored = c => manual || b.builtin || state.owned[c.id]
   const tile = (c, i) => {
@@ -859,7 +899,10 @@ function renderSettings() {
   $('#main').innerHTML = `
     <div class="box"><b>Coste de lo que me falta</b><p class="mut">Suma el precio «desde» de las cartas que has elegido en Pokédex y Megas y aún no tienes.</p>
       <button data-s="total">Calcular</button> <span id="total"></span></div>
-    <div class="box"><b>Full art</b><p><label><input id="exfull" type="checkbox" ${state.exFull ? 'checked' : ''}> Contar también las «ex» y «EX»</label></p></div>
+    <div class="box"><b>Sin conexión y salud</b><p class="mut">Guarda en el móvil las imágenes de tus cartas elegidas, o revisa qué cartas están mal o sin imagen.</p>
+      <div class="row"><button data-s="offline">Guardar mis elegidas</button><button data-s="health">Salud del catálogo</button></div></div>
+    <div class="box"><b>Full art</b><p><label><input id="exfull" type="checkbox" ${state.exFull ? 'checked' : ''}> Contar también las «ex» y «EX»</label></p><p class="mut">Los «Stamp» y los Shiny normales («baby shiny») no cuentan como full art.</p></div>
+    <div class="box"><b>Cartas que no tengo</b><p><label><input id="gray" type="checkbox" ${state.gray ? 'checked' : ''}> Verlas en gris (por defecto salen a color y las tuyas llevan ✓)</label></p></div>
     ${extrasSettings()}
     ${cloudSettings()}
     ${syncSettings()}
@@ -873,6 +916,7 @@ function renderSettings() {
   ctBind()
   extrasBind()
   $('#exfull').onchange = e => { state.exFull = e.target.checked; save() }
+  $('#gray').onchange = e => { state.gray = e.target.checked; save(); applyTheme() }
   $('#import').onchange = async e => {
     try {
       const data = JSON.parse(await e.target.files[0].text())
@@ -888,8 +932,8 @@ async function total(button) {
   $('#total').textContent = 'Calculando…'
   await getPrices(cards)
   const known = cards.filter(c => cheapV(prices[c.id]))
-  if ($('#total')) $('#total').textContent = `${eur(known.reduce((t, c) => t + cheapV(prices[c.id]), 0))} · ${known.length} cartas` +
-    (cards.length > known.length ? ` (${cards.length - known.length} sin precio)` : '')
+  if ($('#total')) { $('#total').textContent = `${eur(known.reduce((t, c) => t + cheapV(prices[c.id]), 0))} · ${known.length} cartas` +
+    (cards.length > known.length ? ` (${cards.length - known.length} sin precio)` : ''); showCheap(cards) }
   button.disabled = false
 }
 
@@ -952,6 +996,7 @@ document.querySelector('header').addEventListener('click', e => {
 })
 $('#main').addEventListener('click', e => {
   const slot = e.target.closest('[data-slot]'), open = e.target.closest('[data-open]'), b = e.target.closest('[data-binder]')
+  if (quick && (slot || open) && !reorder) return quickTap(slot, open)
   const s = e.target.closest('[data-s]'), more = e.target.closest('[data-b=more]')
   if (slot) {
     const found = SLOTS[view].find(x => x.key === slot.dataset.slot)

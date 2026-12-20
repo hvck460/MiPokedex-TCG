@@ -131,7 +131,7 @@ async function syPush(force) {
   const r = await fetch(`${cloud.url}/sync/put?c=${syCode()}&m=${state.mod || Date.now()}${force ? '&force=1' : ''}`, { method: 'POST', body: JSON.stringify(state), headers: { 'Content-Type': 'text/plain' }, signal: AbortSignal.timeout(45000) })
   if (r.status === 409) return syPull()
   if (!r.ok) throw new Error('El Worker respondió ' + r.status)
-  sy.at = Date.now(); store('mpdx-sync', sy)
+  sy.at = Date.now(); store('mpdx-sync', sy); syErr = ''
 }
 function syApply(remote, quiet) {
   try { internalBackup?.() } catch {}
@@ -143,7 +143,8 @@ function syApply(remote, quiet) {
 function syncSoon() {
   if (!cloudOn() || !syCode()) return
   clearTimeout(syTimer)
-  syTimer = setTimeout(() => syPush().catch(() => {}), 20000)
+  // 90 s: cada subida es una escritura en KV (el plan gratis permite 1.000 al día)
+  syTimer = setTimeout(() => syPush().catch(e => { syErr = e.message }), 90000)
 }
 async function syncPull() {
   if (!cloudOn() || !syCode() || syBusy || Date.now() - syLast < 30000) return
@@ -152,10 +153,10 @@ async function syncPull() {
     const r = await syRemote()
     if (r.mod > (state.mod || 0)) syApply(r)
     else if (r.mod < (state.mod || 0)) await syPush()
-    sy.at = Date.now(); store('mpdx-sync', sy)
-  } catch {} finally { syBusy = false }
+    sy.at = Date.now(); store('mpdx-sync', sy); syErr = ''
+  } catch (e) { syErr = e.message } finally { syBusy = false }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(); else if (syTimer) { clearTimeout(syTimer); syPush().catch(() => {}) } })
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(); else if (syTimer) { clearTimeout(syTimer); syPush().catch(e => { syErr = e.message }) } })
 
 const syncSettings = () => `<div class="box"><b>Sincronizar entre dispositivos</b>
   <p class="mut">Usa tu Worker. Con el mismo código, el móvil y otros aparatos comparten cartas, elecciones y binders. Los precios y el token de CardTrader no se sincronizan.</p>
