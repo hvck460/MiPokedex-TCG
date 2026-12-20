@@ -57,7 +57,7 @@ function chart(h) {
 }
 function collectionValue() {
   let value = 0, unpriced = 0
-  for (const c of ownedCards()) prices[c.id]?.low ? value += prices[c.id].low * qty(c.id) : unpriced++
+  for (const c of ownedCards()) cheapV(prices[c.id]) ? value += cheapV(prices[c.id]) * qty(c.id) : unpriced++
   return { value, unpriced }
 }
 function renderStats() {
@@ -121,7 +121,7 @@ function exportCsv() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`
   const rows = [['Código', 'Nombre', 'Expansión', 'Número', 'Rareza', 'Idioma', 'Estado', 'Cantidad', 'Precio desde €', 'Notas']]
   for (const c of ownedCards()) rows.push([`${c.set.id} ${c.localId}`, c.name, c.set.name.replace(/\s*\[.*\]$/, ''), c.localId, rarity(c),
-    state.olang[c.id] ? LANGS[state.olang[c.id]][0] : '', state.cond[c.id] || 'NM', qty(c.id), prices[c.id]?.low ? String(prices[c.id].low).replace('.', ',') : '', state.notes[c.id] || ''])
+    state.olang[c.id] ? LANGS[state.olang[c.id]][0] : '', state.cond[c.id] || 'NM', qty(c.id), cheapV(prices[c.id]) ? cheapV(prices[c.id]).toFixed(2).replace('.', ',') : '', state.notes[c.id] || ''])
   download(`mipokedex-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8', '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n'))
 }
 let setIndex = null
@@ -167,7 +167,7 @@ async function wishAlert() {
   const wanted = Object.entries(state.wish).filter(([, max]) => max > 0).map(([id, max]) => [BYID.get(id), max]).filter(([c]) => c)
   if (!wanted.length) return
   await getPrices(wanted.map(x => x[0]))
-  const hit = wanted.filter(([c, max]) => prices[c.id]?.low && prices[c.id].low <= max)
+  const hit = wanted.filter(([c, max]) => cheapV(prices[c.id]) && cheapV(prices[c.id]) <= max)
   if (hit.length) toast(`${hit.length} carta${hit.length > 1 ? 's' : ''} de tu wishlist ${hit.length > 1 ? 'están' : 'está'} en tu precio.`, 'Ver', () => { view = 'binders'; binder = 'wish'; render(); scrollTo(0, 0) })
 }
 function startBackground() {

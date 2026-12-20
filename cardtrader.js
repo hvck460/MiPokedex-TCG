@@ -110,6 +110,8 @@ async function ctFill(c, lang) {
     if (!best) text.textContent = id ? 'Sin ofertas' : 'No encontrada'
     else {
       const money = (best.cents / 100).toLocaleString('es-ES', { style: 'currency', currency: best.currency || 'EUR' })
+      const cents = best.cents / 100, inEur = best.currency === 'USD' ? cents * FX.r : best.currency === 'EUR' ? cents : 0
+      if (inEur) { const pr = prices[c.id] || (prices[c.id] = { at: Date.now() }); pr.ct = inEur; const line = document.getElementById('cheapline'); if (line) line.innerHTML = cheapHtml(pr) }
       text.textContent = `desde ${money}`
       text.insertAdjacentHTML('beforeend', `<span class="mut"> ${esc([best.lang.toUpperCase(), best.condition].filter(Boolean).join(' · '))}</span>`)
     }

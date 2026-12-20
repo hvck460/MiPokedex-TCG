@@ -1,9 +1,10 @@
 'use strict'
-const VERSION = '1.8'
-const NEWS = ['Diseño renovado: cabecera compacta, iconos en el menú y tarjetas más cuidadas.',
-  'Filtros en un panel a pantalla completa: ya no tapan la lista ni se pierde el sitio al marcar rarezas.',
-  'La hoja del binder (9 o 12) cabe siempre entera en pantalla.',
-  'Una sola carta elegida por hueco: vale con y sin el filtro de full art.']
+const VERSION = '2.0'
+const NEWS = ['Worker propio: precios de TCGplayer (también cartas japonesas) e imágenes de reserva. Se configura en Ajustes.',
+  'El precio que se ve es siempre el más barato entre Cardmarket, TCGplayer y CardTrader, y el detalle dice en qué tienda.',
+  'Si una imagen no carga, se prueba por el Worker antes de darla por perdida.',
+  'Botón de diagnóstico en Ajustes: te dice qué fuente de datos falla.',
+  'Sincronización entre dispositivos con un código (como en BacklogMGR): móvil y otros aparatos comparten tu colección.']
 const LANGS = { en: ['Inglés', 1], es: ['Español', 4], fr: ['Francés', 2], de: ['Alemán', 3], it: ['Italiano', 5], pt: ['Portugués', 8], ja: ['Japonés', 7], ko: ['Coreano', 10], 'zh-cn': ['Chino simpl.', 6], 'zh-tw': ['Chino trad.', 11] }
 const TYPES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuro', Metal: 'Metal', Dragon: 'Dragón', Fairy: 'Hada', Colorless: 'Incoloro' }
 const REGION = ['', 'de Alola', 'de Galar', 'de Hisui', 'de Paldea']
@@ -24,7 +25,22 @@ for (const k of Object.keys(state.chosen)) { // antes había una elección apart
 }
 if (state.sortV !== 2) { state.sort = 'rare'; state.sortV = 2 }
 let prices = load('mpdx-prices', {})
-const save = () => { if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.') }
+let FX = load('mpdx-fx', { r: 0.86, at: 0 }) // dólares → euros
+// Lo más barato entre todas las tiendas, en euros
+function cheap(p) {
+  if (!p) return null
+  const o = []
+  if (p.low) o.push({ v: p.low, store: 'Cardmarket' })
+  if (p.tl) o.push({ v: p.tl * FX.r, store: 'TCGplayer' })
+  if (p.ct) o.push({ v: p.ct, store: 'CardTrader' })
+  return o.sort((a, b) => a.v - b.v)[0] || null
+}
+const cheapV = p => cheap(p)?.v || 0
+const save = () => {
+  state.mod = Date.now()
+  if (!store('mpdx-state', state)) alert('No se han podido guardar los cambios en este navegador.')
+  if (typeof syncSoon === 'function') syncSoon()
+}
 
 let DB, CARDS = [], BYID = new Map(), SLOTS = { dex: [], mega: [] }
 let view = 'dex', binder = null, query = '', gen = 0, have = '', limit = 120
@@ -40,6 +56,7 @@ async function init() {
   render()
   if (state.seen !== VERSION) showNews()
   startBackground()
+  if (typeof syncPull === 'function') syncPull()
 }
 
 function buildSlots() {
@@ -93,7 +110,8 @@ function images(c, want = state.lang) {
   const urls = langs.slice(0, 3).map(l => `https://assets.tcgdex.net/${l}/${c.set.serie}/${c.set.id}/${c.localId}/low.webp`)
   if (c.pt && !(want && want !== 'en')) urls.splice(1, 0, `https://images.pokemontcg.io/${c.pt}.png`)
   if (c.tcg) urls.push(`https://product-images.tcgplayer.com/fit-in/437x437/${c.tcg}.jpg`, `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_200w.jpg`)
-  return urls.map(encodeURI)
+  const list = urls.map(encodeURI)
+  return typeof cloudOn === 'function' && cloudOn() ? list.concat(list.slice(0, 3).map(cloudImg)) : list
 }
 const img = (c, lang, eager) => {
   const [first, ...rest] = images(c, lang || undefined)
@@ -145,16 +163,21 @@ function getPrice(c) {
   const hit = prices[c.id]
   if (hit && Date.now() - hit.at < DAY) return Promise.resolve(hit)
   if (pending.has(c.id)) return pending.get(c.id)
-  if (/^[tc]:/.test(c.sk)) return Promise.resolve(prices[c.id] = { at: Date.now() })
   const lang = c.set.asia ? (c.langs.includes('ja') ? 'ja' : c.langs[0]) : (c.langs.includes('en') ? 'en' : c.langs[0])
-  const p = fetch(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(c.set.id + '-' + c.localId)}`)
-    .then(async r => {
-      if (!r.ok && r.status !== 404) throw new Error(r.status)
-      const value = { ...(r.ok ? parsePrice(await r.json()) : {}), at: Date.now() }
-      return (prices[c.id] = value)
-    })
-    .catch(() => ({ failed: true }))
-    .finally(() => pending.delete(c.id))
+  const p = (async () => {
+    const value = { at: Date.now() }
+    if (!/^[tc]:/.test(c.sk)) {
+      try {
+        const r = await fetch(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(c.set.id + '-' + c.localId)}`)
+        if (!r.ok && r.status !== 404) throw new Error(r.status)
+        if (r.ok) Object.assign(value, parsePrice(await r.json()))
+      } catch { value.failed = true }
+    }
+    // Tu Worker añade el precio de TCGplayer (también el de las cartas japonesas)
+    const extra = await cloudPrice(c).catch(() => null)
+    if (extra) { Object.assign(value, extra); delete value.failed }
+    return value.failed ? { failed: true } : (prices[c.id] = value)
+  })().finally(() => pending.delete(c.id))
   pending.set(c.id, p)
   return p
 }
@@ -168,6 +191,7 @@ async function getPrices(cards, onEach) {
 const eur = n => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 const priceText = p => !p ? '…' : p.failed ? 'Sin conexión con los precios' :
   p.low ? `desde ${eur(p.low)}` + (p.trend ? ` <span class="mut">tendencia ${eur(p.trend)}</span>` : '') : 'Sin precio en Cardmarket'
+const cheapHtml = p => { const b = cheap(p); return !p ? 'Buscando precios…' : b ? `Más barato: <b>${eur(b.v)}</b> en ${b.store}` : p.failed ? 'Sin conexión con los precios' : 'Sin precio en ninguna tienda' + (typeof cloudOn === 'function' && !cloudOn() ? ' <span class="mut">(conecta tu Worker en Ajustes para más tiendas)</span>' : '')}
 function cmLink(c) {
   // Siempre en inglés: con el nombre del Pokémon salen todas sus versiones de esa expansión
   const name = DB.dexNames[c.forms[0]?.[0]] || c.name
@@ -448,7 +472,7 @@ const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.illu || c.illu === filters.illu) &&
   (!filters.kind || kind(c) === filters.kind) &&
   (!filters.have || !!state.owned[c.id] === (filters.have === 'yes')) &&
-  (ignorePrice || !filters.max || prices[c.id]?.low <= +filters.max) &&
+  (ignorePrice || !filters.max || (cheapV(prices[c.id]) || Infinity) <= +filters.max) &&
   (!state.noImgHide || !noImg.has(c.id)))
 
 // Las opciones salen de las propias cartas, así no hay filtros vacíos
@@ -506,11 +530,11 @@ function bindFilters(root, redraw) {
 
 const sheetCards = () => {
   const list = applyFilters(sheet.cards)
-  const price = c => prices[c.id]?.low ?? Infinity
-  const sorts = { rare: rarer, price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (prices[b.id]?.low ?? -1) - (prices[a.id]?.low ?? -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
+  const price = c => cheapV(prices[c.id]) || Infinity
+  const sorts = { rare: rarer, price: (a, b) => price(a) - price(b), priceDesc: (a, b) => (cheapV(prices[b.id]) || -1) - (cheapV(prices[a.id]) || -1), new: (a, b) => b.i - a.i, name: (a, b) => a.name.localeCompare(b.name), number: (a, b) => a.localId.localeCompare(b.localId, undefined, { numeric: true }) }
   return sorts[state.sort] ? [...list].sort(sorts[state.sort]) : list
 }
-const shortPrice = p => !p ? '…' : p.low ? eur(p.low) : '—'
+const shortPrice = p => !p ? '…' : cheapV(p) ? eur(cheapV(p)) : '—'
 
 function cardCell(c) {
   const mark = (state.chosen[chosenKey(sheet.slot || { key: '' })] === c.id ? '★ ' : '') 
@@ -577,6 +601,7 @@ function drawDetail() {
   $('#detail').innerHTML = `<div class="row"><h2>${esc(c.name)}</h2><button data-act="close">Cerrar</button></div>
     <div class="big pic">${img(c, b?.lang)}</div>
     <div class="mut">${esc(c.set.name)} · ${esc(c.localId)}${c.set.date ? ' · ' + c.set.date.slice(0, 4) : ''}${c.set.asia ? ' · asiática' : ''}<br>${esc([c.rarity, c.illu].filter(Boolean).join(' · '))}</div>
+    <div class="box" id="cheapline">${cheapHtml(p)}</div>
     ${copy}
     <div class="actions" data-card="${esc(id)}">
       <button data-act="own" class="${n ? 'on' : ''}">${n ? '✓ La tengo' : 'La tengo'}</button>
@@ -587,7 +612,7 @@ function drawDetail() {
       <button data-act="wish" class="${id in state.wish ? 'on' : ''}">${flag(id in state.wish, 'Wishlist')}</button>
       ${n ? `<button data-act="trade" class="${state.trade[id] ? 'on' : ''}">${flag(state.trade[id], 'Para cambiar')}</button>` : ''}
       <a class="btn" target="_blank" rel="noopener" href="${cmLink(c)}">Cardmarket<span class="price">${priceText(p)}</span></a>
-      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer<span class="price">${!p ? '…' : p.usd ? '$' + p.usd.toFixed(2) : 'Sin precio'}</span></a>` : ''}
+      ${c.tcg ? `<a class="btn" target="_blank" rel="noopener" href="https://www.tcgplayer.com/product/${c.tcg}">TCGplayer<span class="price">${!p ? '…' : p.tl ? 'desde $' + p.tl.toFixed(2) : p.usd ? '$' + p.usd.toFixed(2) : 'Sin precio'}</span></a>` : ''}
       ${ctButton()}
       ${b ? '<button data-act="remove">Quitar de este binder</button>' : ''}
     </div>
@@ -613,7 +638,7 @@ $('#sheet').addEventListener('click', async e => {
   if (act === 'cheap') {
     e.target.disabled = true
     await loadAllPrices()
-    const best = applyFilters(sheet.cards).filter(c => prices[c.id]?.low).sort((a, b) => prices[a.id].low - prices[b.id].low)[0]
+    const best = applyFilters(sheet.cards).filter(c => cheapV(prices[c.id])).sort((a, b) => cheapV(prices[a.id]) - cheapV(prices[b.id]))[0]
     if (!best) { e.target.disabled = false; return void ($('#status').textContent = 'No se ha encontrado ningún precio.') }
     state.chosen[chosenKey(sheet.slot)] = best.id
     state.sort = 'price'
@@ -799,11 +824,15 @@ function renderSettings() {
       <button data-s="total">Calcular</button> <span id="total"></span></div>
     <div class="box"><b>Full art</b><p><label><input id="exfull" type="checkbox" ${state.exFull ? 'checked' : ''}> Contar también las «ex» y «EX»</label></p></div>
     ${extrasSettings()}
+    ${cloudSettings()}
+    ${syncSettings()}
     ${ctSettings()}
     <div class="box"><b>Copia de seguridad</b><p class="mut">Incluye cartas, elecciones, binders y ajustes. Los datos viven solo en este dispositivo: exporta para pasarlos a otro.</p>
       <div class="row"><button data-s="export">Exportar</button><label class="btn">Importar<input id="import" type="file" accept=".json,application/json" hidden></label></div></div>
     <div class="box"><b>Versión ${VERSION}</b><p class="mut">Catálogo del ${esc(DB.built)} · ${CARDS.length.toLocaleString('es-ES')} cartas · Datos de TCGdex, PokemonTCG, PTCG-database y PTCG-CHS-Datasets</p>
       <div class="row"><button data-s="news">Ver novedades</button><button data-s="update">Buscar actualización</button></div></div>`
+  cloudBind()
+  syncBind()
   ctBind()
   extrasBind()
   $('#exfull').onchange = e => { state.exFull = e.target.checked; save() }
@@ -821,8 +850,8 @@ async function total(button) {
   button.disabled = true
   $('#total').textContent = 'Calculando…'
   await getPrices(cards)
-  const known = cards.filter(c => prices[c.id]?.low)
-  if ($('#total')) $('#total').textContent = `${eur(known.reduce((t, c) => t + prices[c.id].low, 0))} · ${known.length} cartas` +
+  const known = cards.filter(c => cheapV(prices[c.id]))
+  if ($('#total')) $('#total').textContent = `${eur(known.reduce((t, c) => t + cheapV(prices[c.id]), 0))} · ${known.length} cartas` +
     (cards.length > known.length ? ` (${cards.length - known.length} sin precio)` : '')
   button.disabled = false
 }

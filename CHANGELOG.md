@@ -1,5 +1,13 @@
 # Cambios
 
+## 2.0
+- Worker propio (`tools/worker.js`, Cloudflare): precios de TCGplayer vía tcgcsv.com (incluye «Pokémon Japan»), cambio USD→EUR, imágenes de reserva y diagnóstico. Necesita un espacio KV enlazado con el nombre `KV`.
+- Nuevo `api.js` y sección «Worker» en Ajustes: guardar y probar (diagnóstico por fuente) y preparar precios.
+- Precio más barato entre Cardmarket, TCGplayer y CardTrader en listas, ordenación, filtro de precio, totales, wishlist, estadísticas y CSV; el detalle indica la tienda.
+- Si una imagen no carga, se prueba por el Worker.
+- Sincronización entre dispositivos con un código secreto (como BacklogMGR), a través del Worker: se sube sola unos segundos después de cada cambio y se baja al abrir la app. Copia anterior recuperable.
+- Sin Worker configurado, la app funciona como antes.
+
 ## 1.8
 - Diseño renovado: cabecera compacta con progreso, menú inferior con iconos, tarjetas y botones nuevos, tema claro/oscuro más cuidado.
 - Filtros en un panel a pantalla completa (con «Quitar filtros» y «Ver resultados»); rarezas y expansiones como etiquetas; se conserva el scroll al marcar.
