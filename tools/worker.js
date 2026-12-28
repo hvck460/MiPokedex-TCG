@@ -1,6 +1,6 @@
 // MiPokédex TCG · Worker de Cloudflare
 // - /img?u=…        proxy de imágenes (solo de una lista de sitios), para cuando el navegador no las carga
-// - /index.json     índice producto→grupo de TCGplayer (se construye por pasos con /index?step=n)
+// - /index?step=n   trozo del índice producto→grupo de TCGplayer (la app lo guarda en el móvil; no escribe nada en KV)
 // - /group?g=…      precios (USD) de un grupo de TCGplayer, vía tcgcsv.com (incluye "Pokémon Japan")
 // - /fx             cambio USD→EUR
 // - /sync/get y /sync/put   sincronización de tu colección entre dispositivos con un código secreto
@@ -8,6 +8,7 @@
 // Hace falta UN espacio KV enlazado con el nombre KV (Workers → Settings → Bindings → KV namespace).
 // No guarda ningún dato personal ni tokens.
 
+const VERSION = '2.3' // la app comprueba este número: si es otro, te pide pegar el código nuevo
 const ORIGIN = 'https://hvck460.github.io'
 const TCGCSV = 'https://tcgcsv.com/tcgplayer'
 const CATEGORIES = [3, 85] // 3 = Pokémon, 85 = Pokémon Japan
@@ -31,13 +32,14 @@ async function tcg(path) {
 }
 
 // Lista de grupos (≈ sets) de las dos categorías, guardada en KV
+// Solo se escribe en KV si la lista ha cambiado (el plan gratis permite 1.000 escrituras al día)
 async function groupList(env, refresh) {
-  let list = refresh ? null : await env.KV.get('groups', 'json')
-  if (list) return list
-  list = []
+  const old = await env.KV.get('groups', 'json')
+  if (old && !refresh) return old
+  const list = []
   for (const cat of CATEGORIES) for (const g of await tcg(`${cat}/groups`)) list.push([g.groupId, cat])
   list.sort((a, b) => a[0] - b[0])
-  await env.KV.put('groups', JSON.stringify(list), { expirationTtl: 7 * 86400 })
+  if (!old || old.length !== list.length) await env.KV.put('groups', JSON.stringify(list), { expirationTtl: 30 * 86400 })
   return list
 }
 
@@ -81,37 +83,23 @@ export default {
         const r = await fetch('https://api.frankfurter.dev/v2/rate/usd/eur', { headers: UA, cf: { cacheTtl: 21600, cacheEverything: true } })
         if (!r.ok) return json({ error: 'fx' }, 502, cors)
         const { rate } = await r.json()
-        return json({ usdEur: rate }, 200, cors, { 'Cache-Control': 'public, max-age=21600' })
+        return json({ usdEur: rate, v: VERSION }, 200, cors, { 'Cache-Control': 'public, max-age=21600' })
       }
 
-      // Construye el índice por pasos: step=0 refresca la lista de grupos; cada paso guarda STEP grupos.
-      // Solo se escribe 1 clave por paso y, si ya existe, no se vuelve a escribir (el plan gratis permite 1.000 escrituras al día).
+      // Índice por pasos: cada llamada devuelve el trozo de STEP grupos y la app lo guarda en el móvil. No escribe en KV.
       if (url.pathname === '/index') {
         const step = Math.max(0, parseInt(url.searchParams.get('step')) || 0)
         const list = await groupList(env, step === 0)
         const total = Math.ceil(list.length / STEP)
-        if (step >= total) return json({ step, total, done: true }, 200, cors)
-        const key = `i:${list.length}:${step}`
-        if (!(await env.KV.get(key))) {
-          const part = {}
-          await Promise.all(list.slice(step * STEP, step * STEP + STEP).map(async ([gid, cat]) => {
-            try { part[gid] = Object.keys(await fetchGroup(cat, gid)).map(Number) } catch { part[gid] = null }
-          }))
-          await env.KV.put(key, JSON.stringify(part), { expirationTtl: 30 * 86400 })
-        }
-        return json({ step, total, done: step + 1 >= total }, 200, cors)
+        const part = {}
+        if (step < total) await Promise.all(list.slice(step * STEP, step * STEP + STEP).map(async ([gid, cat]) => {
+          try { part[gid] = Object.keys(await fetchGroup(cat, gid)).map(Number) } catch { part[gid] = null }
+        }))
+        return json({ step, total, done: step + 1 >= total, part }, 200, cors, { 'Cache-Control': 'no-store' })
       }
 
-      if (url.pathname === '/index.json') {
-        const list = await env.KV.get('groups', 'json')
-        if (!list) return json({ total: 0, ready: 0, at: 0, parts: [] }, 200, cors, { 'Cache-Control': 'no-store' })
-        const total = Math.ceil(list.length / STEP)
-        const parts = await Promise.all(Array.from({ length: total }, (_, k) => env.KV.get(`i:${list.length}:${k}`)))
-        const ready = parts.filter(Boolean).length
-        // Se concatena el texto tal cual para no gastar CPU en reconstruir el JSON
-        const body = `{"total":${total},"ready":${ready},"at":${ready === total ? 1 : 0},"parts":[${parts.map(p => p || 'null').join(',')}]}`
-        return json(body, 200, cors, { 'Cache-Control': ready === total ? 'public, max-age=43200' : 'no-store' })
-      }
+      // Versiones antiguas de la app lo pedían: ya no hay índice en KV
+      if (url.pathname === '/index.json') return json({ total: 0, ready: 0, at: 0, parts: [] }, 200, cors, { 'Cache-Control': 'no-store' })
 
       if (url.pathname === '/group') {
         // Sin escribir en KV: tcgcsv es estático y rápido, y la app ya guarda los precios 24 h en el móvil.
@@ -148,7 +136,8 @@ export default {
         const test = async (name, fn) => { try { return [name, 'ok', await fn()] } catch (e) { return [name, 'fallo', String(e.message || e)] } }
         const head = async u => { const r = await fetch(u, { headers: UA, method: 'GET' }); if (!r.ok) throw new Error('HTTP ' + r.status); return 'HTTP ' + r.status }
         const results = await Promise.all([
-          test('KV (guardado)', async () => { if (!env.KV) throw new Error('falta enlazar el espacio KV con el nombre KV'); await env.KV.put('diag', '1', { expirationTtl: 60 }); return (await env.KV.get('diag')) === '1' ? 'lee y escribe' : 'no lee' }),
+          test('Versión del Worker', async () => VERSION),
+          test('KV (enlazado)', async () => { if (!env.KV) throw new Error('falta enlazar el espacio KV con el nombre KV'); await env.KV.get('groups'); return 'enlazado' }),
           test('tcgcsv · Pokémon', async () => (await tcg('3/groups')).length + ' grupos'),
           test('tcgcsv · Pokémon Japan', async () => (await tcg('85/groups')).length + ' grupos'),
           test('Cambio USD→EUR', () => head('https://api.frankfurter.dev/v2/rate/usd/eur')),
@@ -158,7 +147,7 @@ export default {
           test('Imágenes TCGplayer', () => head('https://product-images.tcgplayer.com/fit-in/437x437/42382.jpg')),
           test('Imágenes Pokémon Asia', () => head('https://asia.pokemon-card.com/tw/card-img/tw00000001.png')),
         ])
-        return json({ version: 1, results }, 200, cors, { 'Cache-Control': 'no-store' })
+        return json({ version: VERSION, results }, 200, cors, { 'Cache-Control': 'no-store' })
       }
 
       return json({ error: 'No existe' }, 404, cors)

@@ -1,5 +1,14 @@
 # Cambios
 
+## 2.4
+- Hoja de 20 (5×4) en binders y listas, también en «compartir como imagen».
+- La pestaña Buscar usa los filtros completos (rareza, ilustrador, Pokémon, expansión…).
+- Selector con buscador para Pokémon, ilustrador y valor del binder al crearlo.
+
+## 2.3
+- Worker 2.3: el índice de precios ya no se guarda en KV (lo guarda la app en el móvil) y /diag no escribe. Solo escribe la lista de grupos si cambia y la sincronización.
+- La app detecta un Worker antiguo y no le pide índices ni grupos (los antiguos escribían cientos de claves en KV).
+
 ## 2.2.2
 - El filtro «Solo full art» aparece entre los filtros activos de binders y listas, con ✕ para quitarlo (antes se quedaba activo sin avisar).
 

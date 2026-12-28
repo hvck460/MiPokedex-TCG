@@ -21,41 +21,50 @@ async function cloudGet(path, reload) {
 /* ---- imágenes de reserva ---- */
 const cloudImg = u => `${cloud.url}/img?u=${encodeURIComponent(u)}`
 
-/* ---- índice producto → grupo (se construye en el Worker y se baja una vez) ---- */
-let idxPromise = null, building = null
-function cloudIndex() {
-  if (!cloudOn()) return Promise.resolve(null)
-  return idxPromise ||= cloudGet('/index.json').then(d => {
-    const map = new Map()
-    for (const part of d.parts) if (part) for (const [gid, pids] of Object.entries(part)) if (pids) for (const p of pids) map.set(p, +gid)
-    const idx = { map, ready: d.ready, total: d.total, at: d.at }
-    // Sin índice, incompleto o de hace más de una semana: se (re)construye en segundo plano, una vez por sesión
-    // Solo se reconstruye solo si falta algo y como mucho una vez cada 20 horas (cada escritura cuenta para el límite diario de KV)
+/* ---- versión del Worker: uno antiguo escribe mucho en KV, así que no se le piden grupos ni índices ---- */
+let cloudOld = false, verPromise = null
+function cloudVer() {
+  return verPromise ||= cloudGet('/fx', true).then(d => {
+    if (!d.v) { cloudOld = true; throw Object.assign(new Error('Tu Worker es antiguo: pega el código nuevo en Cloudflare (Edit code → Deploy)'), { code: 'old' }) }
+    return d.v
+  }).catch(e => { if (e.code !== 'old') verPromise = null; throw e })
+}
+
+/* ---- índice producto → grupo: se construye pidiendo trozos al Worker y se guarda en el móvil (Cache Storage) ---- */
+const IDXC = 'mpdx-idx'
+let idxMap = null, idxLoad = null, building = null
+const idxFrom = parts => { const m = new Map(); for (const part of parts) for (const [gid, pids] of Object.entries(part)) if (pids) for (const p of pids) m.set(p, +gid); return m }
+async function cloudIndex() {
+  if (!cloudOn()) return null
+  if (!idxLoad) idxLoad = (async () => {
+    let at = 0
+    try { const r = await (await caches.open(IDXC)).match('/idx'); if (r) { const d = await r.json(); idxMap = idxFrom(d.parts); at = d.at } } catch {}
+    // Sin índice o de hace más de una semana: se (re)construye en segundo plano, como mucho cada 6 horas
     const last = load('mpdx-build', 0)
-    if (!building && (d.ready < d.total || !d.total) && Date.now() - last > 20 * 36e5) { store('mpdx-build', Date.now()); cloudBuild(true).catch(() => {}) }
-    return idx
-  }).catch(e => { idxPromise = null; throw e })
+    if ((!idxMap || Date.now() - at > 7 * DAY) && !building && Date.now() - last > 6 * 36e5) { store('mpdx-build', Date.now()); cloudBuild(true).catch(() => {}) }
+  })()
+  await idxLoad
+  if (!idxMap && building) await building.catch(() => {})   // la primera vez los precios esperan a que termine el índice
+  return idxMap ? { map: idxMap } : null
 }
 async function cloudBuild(quiet, onStep) {
   if (building) return building
   return building = (async () => {
-    let step = 0
+    await cloudVer()
+    const parts = []
     if (!quiet) toast('Preparando los precios del Worker. Tarda un par de minutos.')
     try {
-      for (;;) {
-        const r = await cloudGet('/index?step=' + step)
+      for (let step = 0; ; step++) {
+        const r = await cloudGet('/index?step=' + step, true)
+        if (!r.part) throw new Error('Tu Worker es antiguo: pega el código nuevo en Cloudflare (Edit code → Deploy)')
+        parts.push(r.part)
         onStep?.(step + 1, r.total)
         if (r.done || step + 1 >= r.total) break
-        step++
       }
-      idxPromise = null
-      const idx = await (idxPromise = cloudGet('/index.json', true).then(d => {
-        const map = new Map()
-        for (const part of d.parts) if (part) for (const [gid, pids] of Object.entries(part)) if (pids) for (const p of pids) map.set(p, +gid)
-        return { map, ready: d.ready, total: d.total, at: d.at }
-      }))
-      if (!quiet) toast(`Precios listos: ${idx.map.size.toLocaleString('es-ES')} productos de TCGplayer.`)
-      return idx
+      idxMap = idxFrom(parts); idxLoad = Promise.resolve()
+      try { await (await caches.open(IDXC)).put('/idx', new Response(JSON.stringify({ at: Date.now(), parts }))) } catch {}
+      if (!quiet) toast(`Precios listos: ${idxMap.size.toLocaleString('es-ES')} productos de TCGplayer.`)
+      return { map: idxMap }
     } finally { building = null }
   })()
 }
@@ -63,23 +72,25 @@ async function cloudBuild(quiet, onStep) {
 /* ---- precios de un grupo y cambio ---- */
 const groups = new Map()
 function cloudGroup(gid) {
-  if (!groups.has(gid)) groups.set(gid, cloudGet('/group?g=' + gid).then(d => d.p).catch(e => { groups.delete(gid); throw e }))
+  if (!groups.has(gid)) groups.set(gid, cloudVer().then(() => cloudGet('/group?g=' + gid)).then(d => d.p).catch(e => { groups.delete(gid); throw e }))
   return groups.get(gid)
 }
 async function cloudPrice(c) {
   if (!cloudOn() || !c.tcg) return null
   cloudFx()
+  if (cloudOld) return null
   const idx = await cloudIndex()
   const gid = idx?.map.get(+c.tcg)
   if (!gid) return null
-  const p = (await cloudGroup(gid))[c.tcg]
+  let p
+  try { p = (await cloudGroup(gid))[c.tcg] } catch (e) { if (e.code === 'old') return null; throw e }
   return p ? { tl: p[0] || null, tm: p[1] || null } : null
 }
 let fxAsked = false
 async function cloudFx() {
   if (fxAsked || Date.now() - FX.at < DAY) return
   fxAsked = true
-  try { const d = await cloudGet('/fx'); if (d.usdEur > 0) { FX = { r: d.usdEur, at: Date.now() }; store('mpdx-fx', FX) } } catch {}
+  try { const d = await cloudGet('/fx'); if (!d.v) cloudOld = true; if (d.usdEur > 0) { FX = { r: d.usdEur, at: Date.now() }; store('mpdx-fx', FX) } } catch {}
 }
 
 /* ---- ajustes ---- */
@@ -91,15 +102,17 @@ const cloudSettings = () => `<div class="box"><b>Worker (precios e imágenes)</b
 function cloudBind() {
   const out = html => { const el = document.getElementById('cl-status'); if (el) el.innerHTML = html }
   const readUrl = () => document.getElementById('cl-url').value.trim().replace(/\/+$/, '')
-  document.getElementById('cl-clear').onclick = () => { cloud = { url: '' }; cloudSave(); idxPromise = null; groups.clear(); document.getElementById('cl-url').value = ''; out('Borrado.') }
+  document.getElementById('cl-clear').onclick = () => { cloud = { url: '' }; cloudSave(); idxMap = idxLoad = verPromise = null; cloudOld = false; groups.clear(); caches.delete(IDXC); document.getElementById('cl-url').value = ''; out('Borrado.') }
   document.getElementById('cl-test').onclick = async () => {
     const url = readUrl()
     if (!/^https:\/\//.test(url)) return out('Pega la dirección completa del Worker, empezando por https://')
-    cloud = { url }; cloudSave(); idxPromise = null; groups.clear()
+    cloud = { url }; cloudSave(); idxMap = idxLoad = verPromise = null; cloudOld = false; groups.clear()
     out('Probando…')
     try {
       const { results } = await cloudGet('/diag')
-      out(results.map(([name, ok, info]) => `${ok === 'ok' ? '✓' : '✗'} ${esc(name)}: ${esc(info)}`).join('<br>'))
+      const old = !results.some(r => r[0] === 'Versión del Worker')
+      if (old) cloudOld = true
+      out((old ? '✗ <b>Tu Worker es antiguo</b>: pega el código nuevo en Cloudflare (Edit code → Deploy) y vuelve a probar. Hasta entonces la app no le pide precios.<br>' : '') + results.map(([name, ok, info]) => `${ok === 'ok' ? '✓' : '✗'} ${esc(name)}: ${esc(info)}`).join('<br>'))
     } catch (e) { out('✗ ' + esc(e.message)) }
   }
   document.getElementById('cl-build').onclick = async e => {
@@ -107,7 +120,7 @@ function cloudBind() {
     e.target.disabled = true
     try {
       const idx = await cloudBuild(true, (n, t) => out(`Preparando… ${n} / ${t}`))
-      out(`✓ Listo: ${idx.map.size.toLocaleString('es-ES')} productos indexados.`)
+      out(`✓ Listo: ${idx.map.size.toLocaleString('es-ES')} productos indexados (guardados en este móvil).`)
     } catch (err) { out('✗ ' + esc(err.message)) }
     e.target.disabled = false
   }

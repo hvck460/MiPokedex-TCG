@@ -25,6 +25,20 @@ function dlg(id) {
   if (!d) { d = document.createElement('dialog'); d.id = id; d.className = 'mj'; document.body.append(d) }
   return d
 }
+// Selector con buscador para listas largas (Pokémon, ilustrador, expansión)
+function pickDialog(title, items, cur, cb) {
+  const d = dlg('pickdlg')
+  d.innerHTML = `<form method="dialog" class="hbox"><h3>${esc(title)}</h3><input type="search" id="pkq" placeholder="Buscar…" autocomplete="off"><div id="pklist" class="pklist"></div><div class="row"><button value="x">Cerrar</button></div></form>`
+  const list = d.querySelector('#pklist'), q = d.querySelector('#pkq')
+  const draw = () => {
+    const w = fold(q.value).split(/\s+/).filter(Boolean)
+    const hit = items.filter(([v, n]) => w.every(x => fold(n).includes(x)))
+    list.innerHTML = (cur && !q.value ? '<button type="button" class="pkrow" data-v="">Quitar selección ✕</button>' : '') + hit.slice(0, 80).map(([v, n]) => `<button type="button" class="pkrow ${v === cur ? 'on' : ''}" data-v="${esc(v)}">${esc(n)}</button>`).join('') + (hit.length > 80 ? `<p class="mut">${hit.length - 80} más… sigue escribiendo.</p>` : hit.length ? '' : '<p class="mut">Nada con eso.</p>')
+  }
+  q.oninput = draw; draw()
+  list.onclick = e => { const b = e.target.closest('.pkrow'); if (!b) return; d.close(); cb(b.dataset.v) }
+  d.showModal(); q.focus()
+}
 function openFix(c) {
   const f = state.fix?.[c.id], cur = f?.forms?.[0] || c.forms[0] || [0, 0, 0, 0]
   const d = dlg('fixdlg')
@@ -79,7 +93,7 @@ let syErr = ''
 function connInfo() {
   const lines = []
   const cl = typeof cloudOn === 'function' && cloudOn(), code = cl && typeof syCode === 'function' && syCode()
-  lines.push([cl ? 1 : 0, 'Worker', cl ? 'Configurado' : 'Sin configurar: solo precios de TCGdex y CardTrader'])
+  lines.push(typeof cloudOld !== 'undefined' && cloudOld ? [3, 'Worker', 'Antiguo: pega el código nuevo en Cloudflare (Edit code → Deploy). Hasta entonces no se piden precios.'] : [cl ? 1 : 0, 'Worker', cl ? 'Configurado' : 'Sin configurar: solo precios de TCGdex y CardTrader'])
   if (code) {
     const pend = (state.mod || 0) > (sy.at || 0)
     if (syErr) lines.push([3, 'Sincronización', `Falló: ${syErr}. Si el Worker responde 5xx o 429, puede que se haya llenado el cupo diario de KV de Cloudflare (se reinicia a la 1:00, hora de Madrid).`])
@@ -196,7 +210,7 @@ async function sheetImage() {
   const b = findBinder(binder), tiles = [...document.querySelectorAll('.grid.page .tile')]
   if (!b || !tiles.length) return toast('Abre un binder en vista de hoja (9 o 12).')
   toast('Preparando imagen…')
-  const size = sizeOf(b.id), cols = size === 12 ? 4 : 3, W = 300, H = 420, G = 14, T = 60
+  const size = sizeOf(b.id), cols = size === 20 ? 5 : size === 12 ? 4 : 3, W = 300, H = 420, G = 14, T = 60
   const rows = Math.ceil(tiles.length / cols)
   const cv = document.createElement('canvas'); cv.width = G + cols * (W + G); cv.height = T + G + rows * (H + G)
   const x = cv.getContext('2d')

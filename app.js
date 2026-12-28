@@ -1,6 +1,10 @@
 'use strict'
-const VERSION = '2.2.2'
-const NEWS = ['Si un binder oculta cartas, ahora lo ves: el filtro «Solo full art» (y los demás) aparece arriba con una ✕ para quitarlo.',
+const VERSION = '2.4'
+const NEWS = ['Nueva hoja de 20 (5 columnas × 4 filas) para tus binders: cámbiala en el selector de vista o al crear el binder.',
+  'La pestaña Buscar ahora tiene los mismos filtros que el resto (rareza, ilustrador, Pokémon, expansión, tipo, precio…).',
+  'Pokémon, ilustrador y expansión se eligen con un buscador: escribes y saltas directo, también al crear binders.',
+  'El Worker ya no escribe en KV para los precios y el índice (se guarda en tu móvil). Hay que pegar el Worker nuevo en Cloudflare: Ajustes → «Guardar y probar» te dice si es la versión 2.3.',
+  'Si un binder oculta cartas, ahora lo ves: el filtro «Solo full art» (y los demás) aparece arriba con una ✕ para quitarlo.',
   'Binders por expansión: las subsecciones se unen a su expansión (Galería de Galar con Cenit Supremo, 30th Classic con 30th Celebration, Shiny Vaults, Trainer Galleries…).',
   'Binders y Pokédex con las cartas a color (las tuyas llevan ✓). Si prefieres el gris: Ajustes → Cartas que no tengo.',
   'La carta que se enseña mientras no la tienes sigue tu orden: SIR > IR = CHR = promo full art > UR > SR > EX/V full art.',
@@ -238,7 +242,7 @@ function cmLink(c) {
 /* ---------- hojas de 9 o 12 huecos ---------- */
 const pageNo = {}
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
-const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12'], [20, 'Hoja 20']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 function pageBar(key, total, size) {
   const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(pageNo[key] || 0, pages - 1)
   pageNo[key] = p
@@ -501,9 +505,9 @@ function openSheet(data) {
   $('#sheet').scrollTop = 0
 }
 
-const noFilters = () => ({ serie: '', have: '', sets: [], regions: [], illu: '', kind: '', max: '', type: '', year: '', mark: '', q: '' })
+const noFilters = () => ({ serie: '', have: '', sets: [], regions: [], illu: '', dex: '', kind: '', max: '', type: '', year: '', mark: '', q: '' })
 const MARKS = { fav: c => state.fav[c.id], wish: c => c.id in state.wish, trade: c => state.trade[c.id], dupes: c => qty(c.id) > 1 }
-let filters = noFilters()
+let filters = noFilters(), pickLists = {}
 const kind = c => c.name.match(/(VMAX|VSTAR|V-UNION|GX|ex|EX)$/)?.[1] || (/[^A-Za-z]V$/.test(c.name) ? 'V' : 'normal')
 const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.serie || c.set.serie === filters.serie) &&
@@ -513,6 +517,7 @@ const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.mark || MARKS[filters.mark](c)) &&
   (!filters.q || fold(filters.q).split(/[\s/]+/).filter(Boolean).every(w => hayOf(c).includes(w))) &&
   (!filters.illu || c.illu === filters.illu) &&
+  (!filters.dex || c.forms.some(f => f[0] === +filters.dex)) &&
   (!filters.kind || kind(c) === filters.kind) &&
   (!filters.have || !!state.owned[c.id] === (filters.have === 'yes')) &&
   (ignorePrice || !filters.max || (cheapV(prices[c.id]) || Infinity) <= +filters.max) &&
@@ -524,9 +529,12 @@ function filterParts(all) {
   const unique = f => [...new Set(all.map(f).filter(v => v && v !== 'None'))]
   const series = new Map()
   all.forEach(c => series.has(c.set.serie) || series.set(c.set.serie, c.set.date.slice(0, 4)))
+  const pickBtn = (key, label, cur) => `<button class="pickbtn ${cur ? 'on' : ''}" data-pick="${key}">${esc(cur || label)}</button>`
+  const dexSet = new Set(); for (const c of all) for (const f of c.forms) dexSet.add(f[0])
+  pickLists = { illu: unique(c => c.illu).sort().map(n => [n, n]), dex: [...dexSet].filter(d => DB.dexNames[d]).sort((a, b) => a - b).map(d => [String(d), `${num(d)} ${DB.dexNames[d]}`]) }
   const sets = new Map(all.map(c => [c.sg, DB.sets[c.sg] || c.set]))
   lastSets = [...sets]
-  const active = ['serie', 'have', 'illu', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide, state.fa].filter(Boolean).length
+  const active = ['serie', 'have', 'illu', 'dex', 'kind', 'max', 'type', 'year', 'mark', 'q'].filter(k => filters[k]).length + (setCount(filters) ? 1 : 0) + [state.rar.length, state.lang, state.noImgHide, state.fa].filter(Boolean).length
   const parts = { search: `<input type="search" data-f-q placeholder="Buscar en estas cartas" value="${esc(filters.q)}" autocomplete="off">`, btn: fbtn(active) }
   const chips = (key, label, values) => `<div class="fsec"><h4>${label}</h4><div class="cwrap">${values.map(([v, n]) => `<button class="chip ${filters[key] === v ? 'on' : ''}" data-fc="${key}" data-v="${esc(v)}">${esc(n)}</button>`).join('')}</div></div>`
   const langs = `<div class="fsec"><h4>Idioma de la carta</h4><div class="cwrap">${[['', 'Cualquiera'], ...Object.entries(LANGS).map(([k, [n]]) => [k, n])].map(([k, n]) => `<button class="chip ${state.lang === k ? 'on' : ''}" data-fl="${k}">${n}</button>`).join('')}</div></div>`
@@ -542,9 +550,10 @@ function filterParts(all) {
     <div class="fsec"><h4>Época, año e ilustrador</h4><div class="fgrid">
       ${select('serie', 'Época', [...series].map(([k, year]) => [k, `${k} (${year})`]))}
       ${select('year', 'Año', unique(c => c.set.date.slice(0, 4)).sort().reverse().map(y => [y, y]))}
-      ${select('illu', 'Ilustrador', unique(c => c.illu).sort().map(n => [n, n]))}</div></div>
+      </div>
+      <div class="fgrid">${pickBtn('dex', 'Pokémon', filters.dex ? `${num(filters.dex)} ${DB.dexNames[filters.dex]}` : '')}${pickBtn('illu', 'Ilustrador', filters.illu)}</div></div>
     <div class="fsec"><label class="btn"><input type="checkbox" data-f="img" ${state.noImgHide ? 'checked' : ''}> Ocultar las que no tienen imagen</label></div>`
-  const KEYS = { have: v => v === 'yes' ? 'Las que tengo' : 'Me faltan', mark: v => ({ fav: 'Favoritas', wish: 'Wishlist', trade: 'Para cambiar', dupes: 'Repetidas' })[v], kind: v => v === 'normal' ? 'Normal' : v, type: v => TYPES[v] || v, max: v => `≤ ${v} €`, serie: v => v, year: v => v, illu: v => v, q: v => `«${v}»` }
+  const KEYS = { have: v => v === 'yes' ? 'Las que tengo' : 'Me faltan', mark: v => ({ fav: 'Favoritas', wish: 'Wishlist', trade: 'Para cambiar', dupes: 'Repetidas' })[v], kind: v => v === 'normal' ? 'Normal' : v, type: v => TYPES[v] || v, max: v => `≤ ${v} €`, serie: v => v, year: v => v, illu: v => v, dex: v => DB.dexNames[v] || v, q: v => `«${v}»` }
   const act = []
   if (state.lang) act.push(['lang', LANGS[state.lang]?.[0] || state.lang])
   for (const k of Object.keys(KEYS)) if (filters[k]) act.push([k, KEYS[k](filters[k])])
@@ -559,6 +568,7 @@ function filterParts(all) {
 }
 function bindFilters(root, redraw) {
   bindPanel(root)
+  root.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { const k = el.dataset.pick; pickDialog(k === 'dex' ? 'Pokémon' : 'Ilustrador', pickLists[k] || [], filters[k], v => { filters[k] = v; redraw() }) })
   bindRarity(root, redraw)
   bindSetPicker(root, filters, lastSets, redraw)
   const q = root.querySelector('[data-f-q]')
@@ -819,8 +829,8 @@ function renderBinders() {
       <input name="name" placeholder="Nombre del binder" required>
       <select name="type">${['manual', 'pokemon', 'type', 'set', 'illu'].map(k => `<option value="${k}">${BINDER_TYPES[k]}</option>`).join('')}</select>
       <select name="lang" aria-label="Idioma del binder" hidden><option value="">Cualquier idioma</option>${Object.entries(LANGS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join('')}</select>
-      <select name="value" hidden></select>
-      <select name="size" aria-label="Vista"><option value="9">Hoja 9</option><option value="12">Hoja 12</option><option value="0">Lista</option></select>
+      <select name="value" hidden></select><button type="button" id="pickval" class="pickbtn" hidden></button>
+      <select name="size" aria-label="Vista"><option value="9">Hoja 9</option><option value="12">Hoja 12</option><option value="20">Hoja 20 (5×4)</option><option value="0">Lista</option></select>
       <button class="primary">Crear</button></form>
     ${BUILTIN.map(item).join('')}
     ${state.binders.map(item).join('')}`
@@ -829,9 +839,12 @@ function renderBinders() {
     const type = form.elements.type.value, sel = form.elements.value
     form.elements.lang.hidden = type === 'manual'
     const opts = options(type, form.elements.lang.value)
-    sel.hidden = !opts.length
-    sel.style.maxWidth = '100%'
+    sel.hidden = true
     sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('')
+    const pb = form.querySelector('#pickval')
+    pb.hidden = !opts.length
+    pb.textContent = opts.length ? `Elegir: ${BINDER_TYPES[type].replace('Por ', '')}…` : ''
+    pb.onclick = () => pickDialog(BINDER_TYPES[type].replace('Por ', ''), opts, sel.value, v => { sel.value = v; pb.textContent = opts.find(o => o[0] === v)?.[1] || v })
   }
   form.onsubmit = e => {
     e.preventDefault()
@@ -986,6 +999,7 @@ addEventListener('scroll', () => {
 $('#nav').onclick = e => {
   const b = e.target.closest('button')
   if (!b || !DB) return
+  if (b.dataset.view === 'search' && view !== 'search') filters = noFilters()
   view = b.dataset.view; binder = null; reorder = false; selPos = null; query = ''; limit = 120; panelOpen = false; menuOpen = false
   document.querySelector('header').classList.remove('hide')
   render(); scrollTo(0, 0)

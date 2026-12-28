@@ -87,16 +87,18 @@ summary{cursor:pointer;color:var(--mut);padding:6px 0}
 .empty{color:var(--mut);text-align:center;margin:48px 14px}
 
 /* hojas 9 / 12: ocupan toda la altura libre y se ven enteras */
-.grid.p9{grid-template-columns:repeat(3,1fr)}.grid.p12{grid-template-columns:repeat(4,1fr)}
+.grid.p9{grid-template-columns:repeat(3,1fr)}.grid.p12{grid-template-columns:repeat(4,1fr)}.grid.p20{grid-template-columns:repeat(5,1fr)}
 .grid.page{background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:8px;touch-action:pan-y}
 .grid.page .pic{background:none}
 .grid.page .tile{box-shadow:none}
 .grid.p12 .tile small{font-size:10.5px}
+.grid.p20 .tile small{font-size:9px}.grid.p20 .tile .price{font-size:9px}
 body.paged{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
 body.paged header{position:relative;flex:none}
 body.paged #main{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding:8px 10px 6px}
 body.paged .grid.page{flex:1;min-height:0;width:100%;grid-template-rows:repeat(3,minmax(0,1fr));gap:6px}
 body.paged .grid.p9{max-width:min(100%,calc((100dvh - 190px) * .72 * 1.05));margin:0 auto}
+body.paged .grid.p20{grid-template-rows:repeat(4,minmax(0,1fr));gap:4px;max-width:min(100%,calc((100dvh - 190px) * .72 * 1.25));margin:0 auto}
 body.paged .grid.p12{max-width:min(100%,calc((100dvh - 190px) * .72 * 1.4));margin:0 auto}
 body.paged .grid.page .tile{display:flex;flex-direction:column;min-height:0;content-visibility:visible;contain-intrinsic-size:none;padding:3px}
 body.paged .grid.page .tile .pic{aspect-ratio:auto;flex:1 1 0;min-height:0}
@@ -210,3 +212,10 @@ body.quick .tile{outline:2px dashed color-mix(in srgb,var(--acc) 70%,transparent
 .pager [data-goto]{flex:none;padding:0 10px}
 #cheaplist{margin-top:8px}
 #toast{pointer-events:none}#toast button{pointer-events:auto}
+
+.pickbtn{width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:inherit;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pickbtn.on{border-color:var(--acc);font-weight:600}
+.pklist{max-height:55vh;overflow:auto;margin:8px 0;display:flex;flex-direction:column;gap:4px}
+.pkrow{text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);color:inherit;font:inherit}
+.pkrow.on{border-color:var(--acc);font-weight:600}
+#pickdlg input{width:100%}

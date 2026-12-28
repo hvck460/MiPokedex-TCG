@@ -14,30 +14,19 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 applyTheme()
 
 /* ---------- búsqueda ---------- */
-let sq = '', sOwn = false, searchLimit = 90, hay = null
-function buildHay() {
-  hay = CARDS.map(c => fold([c.name, ...c.forms.map(f => DB.dexNames[f[0]]), c.set.name, c.set.alt, c.set.id, c.illu, c.localId, c.rarity].join(' ')))
-}
+// La búsqueda usa los mismos filtros que el resto (rareza, ilustrador, Pokémon, expansión…)
+let searchLimit = 90
+const searchActive = () => !!(filters.q || ['serie', 'have', 'illu', 'dex', 'kind', 'max', 'type', 'year', 'mark'].some(k => filters[k]) || setCount(filters) || state.rar.length || state.fa || state.lang)
 function renderSearch() {
-  $('#filters').innerHTML = `<div class="row"><input id="sq" type="search" placeholder="Carta, Pokémon, expansión o ilustrador" value="${esc(sq)}" autocomplete="off"></div>
-    <div class="row" style="margin-top:8px"><label class="btn"><input type="checkbox" id="sown" ${sOwn ? 'checked' : ''}> Solo las que tengo</label>${langSelect()}</div>`
-  $('#sq').oninput = e => { sq = e.target.value; searchLimit = 90; drawSearch() }
-  $('#sown').onchange = e => { sOwn = e.target.checked; searchLimit = 90; drawSearch() }
-  $('#lang').onchange = e => { state.lang = e.target.value; save(); searchLimit = 90; drawSearch() }
+  const fp = filterParts(CARDS)
+  $('#filters').innerHTML = fp.bar
+  bindFilters($('#filters'), () => { searchLimit = 90; renderSearch() })
   drawSearch()
 }
 const miniCell = c => `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}${famBadge(c) ? `<span class="lg">${famBadge(c)}</span>` : ''}<span class="price"><small>${esc(c.set.id)} ${esc(c.localId)}</small></span></button>`
 function drawSearch() {
-  const words = fold(sq).split(/[\s/]+/).filter(Boolean)
-  if (!words.length && !sOwn) { $('#count').textContent = ''; return void ($('#main').innerHTML = '<p class="empty">Escribe un nombre, una expansión (SV2a), un ilustrador o un número.</p>') }
-  if (!hay) buildHay()
-  const found = []
-  for (let i = 0; i < CARDS.length; i++) {
-    const c = CARDS[i]
-    if ((sOwn && !state.owned[c.id]) || !inLang(c) || !words.every(w => hay[i].includes(w))) continue
-    found.push(c)
-  }
-  const shown = collapse(found)
+  if (!searchActive()) { $('#count').textContent = ''; return void ($('#main').innerHTML = '<p class="empty">Escribe un nombre, una expansión (SV2a), un ilustrador o un número, o abre Filtros para elegir rareza, ilustrador, Pokémon o expansión.</p>') }
+  const shown = collapse(applyFilters(CARDS))
   $('#count').textContent = `${shown.length.toLocaleString('es-ES')} cartas`
   $('#main').innerHTML = shown.length ? `<div class="cgrid">${shown.slice(0, searchLimit).map(miniCell).join('')}</div>
     ${shown.length > searchLimit ? '<button class="more" data-sq="more">Ver más</button>' : ''}` : '<p class="empty">No hay cartas con eso.</p>'

@@ -1,0 +1,31 @@
+name: Actualizar catálogo
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  catalogo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: git clone --depth 1 https://github.com/tcgdex/cards-database "$RUNNER_TEMP/db"
+      - run: git clone --depth 1 https://github.com/PokemonTCG/pokemon-tcg-data "$RUNNER_TEMP/ptcg"
+      - run: node tools/build-catalog.mjs "$RUNNER_TEMP/db" "$RUNNER_TEMP/ptcg"
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Catálogo actualizado"
+            git push
+            # Los commits del propio Actions no republican Pages solos
+            gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
