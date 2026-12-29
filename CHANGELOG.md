@@ -1,5 +1,13 @@
 # Cambios
 
+## 2.7
+- Botón ☑ que cambia las cartas por una checklist (número y nombre, ✓ verde si lo tienes) con las mismas hojas; sustituye a la vista «Checklist» de la 2.6.
+- En el móvil la barra de búsqueda ocupa su propia fila.
+
+## 2.6
+- Vista «Checklist» en Pokédex y Megas (compacta, verde = la tienes, filtros Todos / Me faltan / Los tengo).
+- PC: la hoja 1 va sola y después de dos en dos.
+
 ## 2.5.1
 - El botón «Actualizar» ya no se queda parado cuando hay imágenes cargando (se paran y, si hace falta, se reinstala la app).
 

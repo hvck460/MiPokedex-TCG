@@ -226,3 +226,17 @@ body.paged .spread{flex:1;min-height:0}
 body.paged .spread .grid.page{flex:1 1 0;width:auto;min-width:0;margin:0}
 .spread .grid.page:first-child{box-shadow:inset -8px 0 10px -10px rgba(0,0,0,.25)}
 body.paged #main:has(.spread){max-width:none}
+
+/* Checklist: las casillas enseñan número y nombre en vez de la carta */
+.tile.ck .pic{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:6px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;aspect-ratio:auto;min-height:70px}
+.tile.ck .pic b{font-size:13px;opacity:.7}.tile.ck .pic span{font-size:14px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}.tile.ck .pic i{font-style:normal;font-size:18px;color:#1f9d63;min-height:20px}
+.tile.ck small{display:none}
+.tile.ck.own .pic{background:#4ecb8f2e;border-color:#4ecb8f}
+.tile.ck.miss .pic{opacity:.55}
+body.paged .grid.page .tile.ck .pic{flex:1 1 0;aspect-ratio:auto}
+#chk{padding:0 12px}
+.tile.ck{background:none;box-shadow:none;padding:0}
+.tile.ck .pic,body.paged .grid.page .tile.ck .pic{width:100%;align-self:stretch;aspect-ratio:auto;min-height:64px;height:auto}
+.tile.ck .pic span{font-size:12.5px;overflow-wrap:break-word;word-break:normal;hyphens:auto}
+.grid.p20 .tile.ck .pic span{font-size:10.5px}.grid.p20 .tile.ck .pic b{font-size:10.5px}
+@media (max-width:520px){.ctl{flex-wrap:wrap}.ctl input[type=search]{flex:1 1 100%}}

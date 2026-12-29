@@ -1,6 +1,8 @@
 'use strict'
-const VERSION = '2.5.1'
-const NEWS = ['Arreglado el botón «Actualizar» (a veces no hacía nada si había imágenes cargando).',
+const VERSION = '2.7'
+const NEWS = ['Botón ☑ (junto a Full art): cambia las cartas por una checklist con el número y el nombre de cada Pokémon (verde con ✓ si lo tienes). Mantiene las mismas hojas y páginas, en la Pokédex, Megas y binders.',
+  'En PC la hoja 1 va sola y las demás de dos en dos (2-3, 4-5…).',
+  'Arreglado el botón «Actualizar» (a veces no hacía nada si había imágenes cargando).',
   'En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
   'Rayquaza ya no sale dos veces en la Pokédex (las cartas «Delta» venían con un número 384.1).',
   'Nueva hoja de 20 (5 columnas × 4 filas) para tus binders: cámbiala en el selector de vista o al crear el binder.',
@@ -244,16 +246,22 @@ function cmLink(c) {
 
 /* ---------- hojas de 9 o 12 huecos ---------- */
 const pageNo = {}
+const chkButton = () => `<button id="chk" class="chip ${state.chk ? 'on' : ''}" aria-pressed="${!!state.chk}" aria-label="Ver como checklist" title="Checklist">☑</button>`
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
 const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12'], [20, 'Hoja 20']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
 // En pantallas anchas (PC) se enseñan dos hojas a la vez, como un libro abierto
-const pageStep = () => matchMedia('(min-width: 900px)').matches ? 2 : 1
+// La hoja 1 va sola (como la portada) y después de dos en dos: 2-3, 4-5…
+const wide = () => matchMedia('(min-width: 900px)').matches
+const pageStep = () => wide() ? 2 : 1
+const pageStart = p => !wide() || p < 1 ? p : p - (p - 1) % 2
+const pageSpan = (p, pages) => wide() && p >= 1 ? [p, p + 1].filter(q => q < pages) : [p]
+const pageStarts = pages => Array.from({ length: pages }, (_, i) => i).filter(i => pageStart(i) === i)
 function pageBar(key, total, size) {
-  const pages = Math.max(1, Math.ceil(total / size)), step = pageStep(), p = Math.floor(Math.min(pageNo[key] || 0, pages - 1) / step) * step
+  const pages = Math.max(1, Math.ceil(total / size)), p = pageStart(Math.min(pageNo[key] || 0, pages - 1))
   pageNo[key] = p
   return `<div class="pager" data-pager="${esc(key)}"><button data-pg="-1" ${p ? '' : 'disabled'} aria-label="Página anterior">‹</button>
-    <select data-pgsel aria-label="Página">${Array.from({ length: Math.ceil(pages / step) }, (_, k) => k * step).map(i => `<option value="${i}" ${i === p ? 'selected' : ''}>${step > 1 ? `Hojas ${i + 1}-${Math.min(i + 2, pages)}` : `Hoja ${i + 1}`} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
-    <button data-pg="1" ${p + step < pages ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
+    <select data-pgsel aria-label="Página">${pageStarts(pages).map(i => `<option value="${i}" ${i === p ? 'selected' : ''}>${pageSpan(i, pages).length > 1 ? `Hojas ${i + 1}-${i + 2}` : `Hoja ${i + 1}`} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
+    <button data-pg="1" ${p + (p ? 2 : 1) < pages ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
 }
 const redraw = () => (view === 'dex' || view === 'mega') && !binder ? drawSlots() : view === 'search' ? drawSearch() : renderBinder()
 document.addEventListener('change', e => {
@@ -265,7 +273,7 @@ function turnPage(d) {
   const key = binder || view, bar = document.querySelector('[data-pager]')
   if (!bar) return
   const btn = bar.querySelector(`[data-pg="${d}"]`)
-  if (btn && !btn.disabled) { pageNo[key] += d * pageStep(); redraw(); scrollTo(0, 0) }
+  if (btn && !btn.disabled) { pageNo[key] = Math.max(0, d > 0 ? pageNo[key] + (pageNo[key] ? pageStep() : 1) : pageNo[key] > 1 ? pageNo[key] - pageStep() : 0); redraw(); scrollTo(0, 0) }
 }
 document.addEventListener('keydown', e => {
   if (e.target.closest?.('input,select,textarea,dialog') || e.ctrlKey || e.metaKey || e.altKey) return
@@ -411,7 +419,7 @@ const mainSelect = (id, label, values, current) => `<select id="${id}" aria-labe
 function renderDex() {
   const nActive = [gen, have, state.lang, ptype, form, picked, setCount(mset) && 1, state.rar.length].filter(Boolean).length
   $('#filters').innerHTML = `<div class="row ctl">
-    <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
+    <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${chkButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
     ${panel(nActive, `
     ${viewsBox('dex')}
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
@@ -500,9 +508,10 @@ function drawSlots() {
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const slotTile = s => {
     const st = slotState(s), c = st.card, assigned = st.picked || st.owned
+    if (state.chk) { const ok = slotOwned(s); return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic"><b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }
-  const sheets = size ? Array.from({ length: pageStep() }, (_, k) => list.slice((pageNo[view] + k) * size, (pageNo[view] + k + 1) * size)).filter((a, k) => a.length || !k) : [list]
+  const sheets = size ? pageSpan(pageNo[view], Math.ceil(list.length / size)).map(q => list.slice(q * size, (q + 1) * size)) : [list]
   const grids = sheets.map(a => `<div class="grid ${size ? 'page p' + size : ''}">${a.map(slotTile).join('')}</div>`).join('')
   $('#main').innerHTML = list.length ? `${size && sheets.length > 1 ? `<div class="spread">${grids}</div>` : grids}${bar}` : '<p class="empty">No hay nada con esos filtros.</p>'
 }
@@ -893,7 +902,7 @@ function renderBinder() {
     size ? '<button data-b="img">Compartir esta hoja como imagen</button>' : '',
     '<button data-b="offline">Guardar imágenes para usar sin conexión</button>',
     b.builtin ? '' : '<button data-b="delete" class="danger">Borrar binder</button>'].join('')
-  $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
+  $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${chkButton()}${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
     ${reorder ? '<div class="notice">Toca una carta y luego su destino. Con ‹ › puedes cambiar de hoja. <button data-b="reorder">Listo</button></div>' : ''}
     ${fp.act}
     ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + viewsBox('binder') + fp.search)}
@@ -908,6 +917,7 @@ function renderBinder() {
   const tile = (c, i) => {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
     const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
+    if (state.chk) { const d = c.forms[0]?.[0]; return `<button class="tile ck ${state.owned[c.id] ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic"><b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${state.owned[c.id] ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
   }
   let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards
@@ -915,7 +925,7 @@ function renderBinder() {
   const empty = `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : b.builtin ? 'Todavía no hay nada aquí. Márcalo desde el detalle de una carta.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
   if (size) {
     const bar = pageBar(b.id, items.length, size), p = pageNo[b.id]
-    const sheets = Array.from({ length: pageStep() }, (_, k) => p + k).filter((q, k) => !k || q * size < items.length)
+    const sheets = pageSpan(p, items.length / size)
       .map(q => `<div class="grid page p${size}">${items.slice(q * size, (q + 1) * size).map((c, j) => tile(c, q * size + j)).join('')}</div>`)
     $('#main').innerHTML = `${sheets.length > 1 ? `<div class="spread">${sheets.join('')}</div>` : sheets[0]}${bar}${all.length && cards.length ? '' : empty}`
   } else {

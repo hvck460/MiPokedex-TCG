@@ -167,7 +167,7 @@ document.addEventListener('click', e => {
   if (i < 0 && !d) i = lastSlots.findIndex(s => strip(slotName(s)).includes(k))
   if (i < 0) return toast('No lo veo en esta lista (¿hay algún filtro puesto?).')
   const size = sizeOf(view)
-  if (size) { pageNo[view] = Math.floor(i / size); redraw(); scrollTo(0, 0) }
+  if (size > 0) { pageNo[view] = Math.floor(i / size); redraw(); scrollTo(0, 0) }
 })
 
 /* ---------- modo rápido: un toque marca la carta como tenida ---------- */
@@ -247,3 +247,8 @@ function showCheap(cards) {
   if (!box) { box = document.createElement('div'); box.id = 'cheaplist'; document.getElementById('total')?.closest('.box')?.append(box) }
   box.innerHTML = rows.length ? `<p class="mut">Las 30 más baratas de las que has elegido y te faltan:</p>${rows.map(c => `<button class="hrow" data-card="${esc(c.id)}"><span>${esc(c.name)} <small class="mut">${esc(c.set.en || c.set.name)}</small></span><b>${eur(cheapV(prices[c.id]))}</b></button>`).join('')}` : ''
 }
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#chk')) return
+  state.chk = !state.chk; save(); render()
+})
