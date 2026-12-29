@@ -1,6 +1,7 @@
 'use strict'
-const VERSION = '2.5'
-const NEWS = ['En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
+const VERSION = '2.5.1'
+const NEWS = ['Arreglado el botón «Actualizar» (a veces no hacía nada si había imágenes cargando).',
+  'En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
   'Rayquaza ya no sale dos veces en la Pokédex (las cartas «Delta» venían con un número 384.1).',
   'Nueva hoja de 20 (5 columnas × 4 filas) para tus binders: cámbiala en el selector de vista o al crear el binder.',
   'La pestaña Buscar ahora tiene los mismos filtros que el resto (rareza, ilustrador, Pokémon, expansión, tipo, precio…).',
@@ -1060,7 +1061,18 @@ if ('serviceWorker' in navigator) {
   let reloading = false
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; location.reload() } })
   navigator.serviceWorker.register('sw.js').then(reg => {
-    const offer = w => toast('Hay una actualización de la app.', 'Actualizar', () => w.postMessage('skip'))
+    // Si hay imágenes cargando, el navegador tarda en activar la versión nueva: las paramos y, si aun así no salta, se reinstala a la fuerza
+    const hard = () => {
+      if (reloading) return
+      reloading = true
+      const wipe = () => caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('mpdx-')).map(k => caches.delete(k))))
+      reg.unregister().catch(() => {}).then(wipe).catch(() => {}).then(() => location.reload())
+    }
+    const offer = w => toast('Hay una actualización de la app.', 'Actualizar', () => {
+      w.postMessage('skip')
+      document.querySelectorAll('img').forEach(i => i.removeAttribute('src'))
+      setTimeout(hard, 2500)
+    })
     if (reg.waiting && had) offer(reg.waiting)
     reg.addEventListener('updatefound', () => {
       const w = reg.installing
