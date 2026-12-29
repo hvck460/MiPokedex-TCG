@@ -1,5 +1,8 @@
 # Cambios
 
+## 2.8
+- La checklist (☑) es una lista aparte: tocar una casilla solo la marca con ✓, sin tocar las cartas que tienes ni abrir el detalle. El contador de arriba cuenta las marcadas.
+
 ## 2.7
 - Botón ☑ que cambia las cartas por una checklist (número y nombre, ✓ verde si lo tienes) con las mismas hojas; sustituye a la vista «Checklist» de la 2.6.
 - En el móvil la barra de búsqueda ocupa su propia fila.

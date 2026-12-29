@@ -180,6 +180,19 @@ function updateFab() {
   f.classList.toggle('on', quick)
   document.body.classList.toggle('quick', quick && show)
 }
+// Checklist propia: marcar aquí no cambia las cartas que tienes, es solo una lista para ir tachando
+function checkTap(el) {
+  const k = el.dataset.slot || el.dataset.open
+  state.chkd ||= {}
+  if (state.chkd[k]) delete state.chkd[k]; else state.chkd[k] = 1
+  const on = !!state.chkd[k]
+  el.classList.toggle('own', on); el.classList.toggle('miss', !on)
+  el.querySelector('i').textContent = on ? '✓' : ''
+  navigator.vibrate?.(15)
+  save()
+  if (binder) { const cs = binderCards(findBinder(binder)); setProgress(cs.filter(c => state.chkd[c.id]).length, cs.length) }
+  else setProgress(SLOTS[view].filter(s => state.chkd[s.key]).length, SLOTS[view].length)
+}
 function quickTap(slot, open) {
   navigator.vibrate?.(20)
   if (slot) toggleSlotOwned(SLOTS[view].find(s => s.key === slot.dataset.slot))

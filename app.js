@@ -1,6 +1,6 @@
 'use strict'
-const VERSION = '2.7'
-const NEWS = ['Botón ☑ (junto a Full art): cambia las cartas por una checklist con el número y el nombre de cada Pokémon (verde con ✓ si lo tienes). Mantiene las mismas hojas y páginas, en la Pokédex, Megas y binders.',
+const VERSION = '2.8'
+const NEWS = ['Botón ☑ (junto a Full art): checklist aparte para ir tachando. Muestra número y nombre en las mismas hojas y, al tocar una casilla, solo se marca con ✓ (no cambia las cartas que tienes ni abre nada). Funciona en Pokédex, Megas y binders.',
   'En PC la hoja 1 va sola y las demás de dos en dos (2-3, 4-5…).',
   'Arreglado el botón «Actualizar» (a veces no hacía nada si había imágenes cargando).',
   'En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
@@ -502,13 +502,14 @@ function drawSlots() {
     if (picked && slotState(s).picked !== (picked === 'yes')) return false
     return !have || slotOwned(s) === (have === 'yes')
   })
-  setProgress(all.filter(slotOwned).length, all.length)
+  const isOn = state.chk ? s => !!state.chkd?.[s.key] : slotOwned
+  setProgress(all.filter(isOn).length, all.length)
   lastSlots = list
   const size = sizeOf(view)
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const slotTile = s => {
     const st = slotState(s), c = st.card, assigned = st.picked || st.owned
-    if (state.chk) { const ok = slotOwned(s); return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic"><b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
+    if (state.chk) { const ok = !!state.chkd?.[s.key]; return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic"><b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }
   const sheets = size ? pageSpan(pageNo[view], Math.ceil(list.length / size)).map(q => list.slice(q * size, (q + 1) * size)) : [list]
@@ -912,12 +913,12 @@ function renderBinder() {
     filters = { ...noFilters(), ...v.filters }; state.rar = v.rar || []; state.lang = v.lang || ''; state.fa = !!v.fa; state.noImgHide = !!v.noImg
     pageNo[b.id] = 0; save(); renderBinder()
   })
-  setProgress(cards.filter(c => state.owned[c.id]).length, cards.length)
+  setProgress(cards.filter(c => state.chk ? state.chkd?.[c.id] : state.owned[c.id]).length, cards.length)
   const colored = c => manual || b.builtin || state.owned[c.id]
   const tile = (c, i) => {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
     const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
-    if (state.chk) { const d = c.forms[0]?.[0]; return `<button class="tile ck ${state.owned[c.id] ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic"><b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${state.owned[c.id] ? '✓' : ''}</i></div></button>` }
+    if (state.chk) { const d = c.forms[0]?.[0], ok = !!state.chkd?.[c.id]; return `<button class="tile ck ${ok ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic"><b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${ok ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
   }
   let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards
@@ -1044,6 +1045,7 @@ document.querySelector('header').addEventListener('click', e => {
 })
 $('#main').addEventListener('click', e => {
   const slot = e.target.closest('[data-slot]'), open = e.target.closest('[data-open]'), b = e.target.closest('[data-binder]')
+  if (state.chk && (slot || open) && !reorder) return checkTap(slot || open)
   if (quick && (slot || open) && !reorder) return quickTap(slot, open)
   const s = e.target.closest('[data-s]'), more = e.target.closest('[data-b=more]')
   if (slot) {
