@@ -219,3 +219,10 @@ body.quick .tile{outline:2px dashed color-mix(in srgb,var(--acc) 70%,transparent
 .pkrow{text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);color:inherit;font:inherit}
 .pkrow.on{border-color:var(--acc);font-weight:600}
 #pickdlg input{width:100%}
+
+/* PC: dos hojas a la vez, cada una con el mismo tamaño que en una sola */
+.spread{display:flex;gap:18px;justify-content:center;width:100%}
+body.paged .spread{flex:1;min-height:0}
+body.paged .spread .grid.page{flex:1 1 0;width:auto;min-width:0;margin:0}
+.spread .grid.page:first-child{box-shadow:inset -8px 0 10px -10px rgba(0,0,0,.25)}
+body.paged #main:has(.spread){max-width:none}

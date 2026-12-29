@@ -235,7 +235,7 @@ for (const root of ['data', 'data-asia']) {
       ...(Array.isArray(c.variants) ? c.variants.map(v => v.thirdParty?.[list]) : []),
     ].filter(Boolean))]
     const localId = path.basename(file, '.ts'), type = (c.types || [])[0] || ''
-    dex = dex.filter(d => d >= 1 && d <= 1025)
+    dex = [...new Set(dex.map(Math.floor))].filter(d => d >= 1 && d <= 1025) // el origen marca las especies delta como 384.1
     const forms = formsOf(name, dex, type, set.id, localId)
     cards.push([sk, localId, name, forms, Object.keys(c.name), c.illustrator || '', type, c.rarity || '',
       products('cardmarket'), products('tcgplayer')[0] || 0])

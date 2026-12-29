@@ -1,6 +1,8 @@
 'use strict'
-const VERSION = '2.4'
-const NEWS = ['Nueva hoja de 20 (5 columnas × 4 filas) para tus binders: cámbiala en el selector de vista o al crear el binder.',
+const VERSION = '2.5'
+const NEWS = ['En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
+  'Rayquaza ya no sale dos veces en la Pokédex (las cartas «Delta» venían con un número 384.1).',
+  'Nueva hoja de 20 (5 columnas × 4 filas) para tus binders: cámbiala en el selector de vista o al crear el binder.',
   'La pestaña Buscar ahora tiene los mismos filtros que el resto (rareza, ilustrador, Pokémon, expansión, tipo, precio…).',
   'Pokémon, ilustrador y expansión se eligen con un buscador: escribes y saltas directo, también al crear binders.',
   'El Worker ya no escribe en KV para los precios y el índice (se guarda en tu móvil). Hay que pegar el Worker nuevo en Cloudflare: Ajustes → «Guardar y probar» te dice si es la versión 2.3.',
@@ -243,12 +245,14 @@ function cmLink(c) {
 const pageNo = {}
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
 const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12'], [20, 'Hoja 20']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
+// En pantallas anchas (PC) se enseñan dos hojas a la vez, como un libro abierto
+const pageStep = () => matchMedia('(min-width: 900px)').matches ? 2 : 1
 function pageBar(key, total, size) {
-  const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(pageNo[key] || 0, pages - 1)
+  const pages = Math.max(1, Math.ceil(total / size)), step = pageStep(), p = Math.floor(Math.min(pageNo[key] || 0, pages - 1) / step) * step
   pageNo[key] = p
   return `<div class="pager" data-pager="${esc(key)}"><button data-pg="-1" ${p ? '' : 'disabled'} aria-label="Página anterior">‹</button>
-    <select data-pgsel aria-label="Página">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${i === p ? 'selected' : ''}>Hoja ${i + 1} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
-    <button data-pg="1" ${p < pages - 1 ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
+    <select data-pgsel aria-label="Página">${Array.from({ length: Math.ceil(pages / step) }, (_, k) => k * step).map(i => `<option value="${i}" ${i === p ? 'selected' : ''}>${step > 1 ? `Hojas ${i + 1}-${Math.min(i + 2, pages)}` : `Hoja ${i + 1}`} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
+    <button data-pg="1" ${p + step < pages ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
 }
 const redraw = () => (view === 'dex' || view === 'mega') && !binder ? drawSlots() : view === 'search' ? drawSearch() : renderBinder()
 document.addEventListener('change', e => {
@@ -260,8 +264,13 @@ function turnPage(d) {
   const key = binder || view, bar = document.querySelector('[data-pager]')
   if (!bar) return
   const btn = bar.querySelector(`[data-pg="${d}"]`)
-  if (btn && !btn.disabled) { pageNo[key] += d; redraw(); scrollTo(0, 0) }
+  if (btn && !btn.disabled) { pageNo[key] += d * pageStep(); redraw(); scrollTo(0, 0) }
 }
+document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input,select,textarea,dialog') || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === 'ArrowRight') turnPage(1); else if (e.key === 'ArrowLeft') turnPage(-1)
+})
+matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (document.querySelector('.grid.page')) redraw() })
 let touch = null
 let press = null, swallow = 0
 document.addEventListener('touchstart', e => {
@@ -488,11 +497,13 @@ function drawSlots() {
   lastSlots = list
   const size = sizeOf(view)
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
-  const shown = size ? list.slice(pageNo[view] * size, (pageNo[view] + 1) * size) : list
-  $('#main').innerHTML = list.length ? `<div class="grid ${size ? 'page p' + size : ''}">${shown.map(s => {
+  const slotTile = s => {
     const st = slotState(s), c = st.card, assigned = st.picked || st.owned
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
-  }).join('')}</div>${bar}` : '<p class="empty">No hay nada con esos filtros.</p>'
+  }
+  const sheets = size ? Array.from({ length: pageStep() }, (_, k) => list.slice((pageNo[view] + k) * size, (pageNo[view] + k + 1) * size)).filter((a, k) => a.length || !k) : [list]
+  const grids = sheets.map(a => `<div class="grid ${size ? 'page p' + size : ''}">${a.map(slotTile).join('')}</div>`).join('')
+  $('#main').innerHTML = list.length ? `${size && sheets.length > 1 ? `<div class="spread">${grids}</div>` : grids}${bar}` : '<p class="empty">No hay nada con esos filtros.</p>'
 }
 
 /* ---------- ficha con la lista de cartas ---------- */
@@ -903,7 +914,9 @@ function renderBinder() {
   const empty = `<p class="empty">${all.length ? 'No hay cartas con esos filtros.' : b.builtin ? 'Todavía no hay nada aquí. Márcalo desde el detalle de una carta.' : 'Binder vacío. Busca una carta arriba o usa «+ Binder» desde la Pokédex.'}</p>`
   if (size) {
     const bar = pageBar(b.id, items.length, size), p = pageNo[b.id]
-    $('#main').innerHTML = `<div class="grid page p${size}">${items.slice(p * size, (p + 1) * size).map((c, j) => tile(c, p * size + j)).join('')}</div>${bar}${all.length && cards.length ? '' : empty}`
+    const sheets = Array.from({ length: pageStep() }, (_, k) => p + k).filter((q, k) => !k || q * size < items.length)
+      .map(q => `<div class="grid page p${size}">${items.slice(q * size, (q + 1) * size).map((c, j) => tile(c, q * size + j)).join('')}</div>`)
+    $('#main').innerHTML = `${sheets.length > 1 ? `<div class="spread">${sheets.join('')}</div>` : sheets[0]}${bar}${all.length && cards.length ? '' : empty}`
   } else {
     $('#main').innerHTML = cards.length ? `<div class="grid">${cards.slice(0, limit).map(tile).join('')}</div>
       ${cards.length > limit ? '<button class="more" data-b="more">Ver más</button>' : ''}` : empty
