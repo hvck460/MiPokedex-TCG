@@ -1,6 +1,8 @@
 'use strict'
-const VERSION = '2.8'
-const NEWS = ['Botón ☑ (junto a Full art): checklist aparte para ir tachando. Muestra número y nombre en las mismas hojas y, al tocar una casilla, solo se marca con ✓ (no cambia las cartas que tienes ni abre nada). Funciona en Pokédex, Megas y binders.',
+const VERSION = '2.10.3'
+const NEWS = ['Pokédex en orden de binder: gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea) con sus Pokémon y sus formas regionales en el orden de su Pokédex regional.',
+  'La checklist ☑ enseña también el sprite de cada Pokémon junto al número y el nombre.',
+  'Botón ☑ (junto a Full art): checklist aparte para ir tachando. Muestra número y nombre en las mismas hojas y, al tocar una casilla, solo se marca con ✓ (no cambia las cartas que tienes ni abre nada). Funciona en Pokédex, Megas y binders.',
   'En PC la hoja 1 va sola y las demás de dos en dos (2-3, 4-5…).',
   'Arreglado el botón «Actualizar» (a veces no hacía nada si había imágenes cargando).',
   'En PC (pantalla ancha) la Pokédex y los binders enseñan dos hojas a la vez, como un libro abierto. Las flechas ← → del teclado pasan de hoja.',
@@ -246,6 +248,9 @@ function cmLink(c) {
 
 /* ---------- hojas de 9 o 12 huecos ---------- */
 const pageNo = {}
+// Sprite del Pokémon (PokeAPI) para la checklist: solo es una referencia visual
+const spriteUrl = d => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${d}.png`
+const spriteImg = d => d ? `<img class="spr" loading="lazy" decoding="async" alt="" src="${spriteUrl(d)}" onerror="this.remove()">` : ''
 const chkButton = () => `<button id="chk" class="chip ${state.chk ? 'on' : ''}" aria-pressed="${!!state.chk}" aria-label="Ver como checklist" title="Checklist">☑</button>`
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
 const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12'], [20, 'Hoja 20']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
@@ -420,19 +425,19 @@ function renderDex() {
   const nActive = [gen, have, state.lang, ptype, form, picked, setCount(mset) && 1, state.rar.length].filter(Boolean).length
   $('#filters').innerHTML = `<div class="row ctl">
     <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${chkButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
+    ${view === 'dex' ? `<div class="secbar">${SECS.map(([v, n]) => `<button class="chip ${(state.sec || 0) === v ? 'on' : ''}" data-sec="${v}">${n}</button>`).join('')}</div>` : ''}
     ${panel(nActive, `
     ${viewsBox('dex')}
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
     <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
     ${langSelect()}
     ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
-    ${view === 'dex' ? mainSelect('form', 'Todas las formas', [['0', 'Originales'], ['1', 'De Alola'], ['2', 'De Galar'], ['3', 'De Hisui'], ['4', 'De Paldea']], form) : ''}
     ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}
     ${setPicker(mset, dexSets())}
     ${rarityPicker()}`)}`
   bindPanel($('#filters'))
   viewsBind('dex', () => ({ gen, have, ptype, form, picked, mset, rar: state.rar, lang: state.lang, fa: state.fa }), v => {
-    ;({ gen, have, ptype, form, picked, mset } = v); state.rar = v.rar || []; state.lang = v.lang || ''; state.fa = !!v.fa
+    ;({ gen, have, ptype, picked, mset } = v); form = ''; state.rar = v.rar || []; state.lang = v.lang || ''; state.fa = !!v.fa
     pageNo[view] = 0; save(); renderDex()
   })
   $('#filters [data-f-clear]').onclick = () => { gen = 0; have = ''; ptype = ''; form = ''; picked = ''; mset = { regions: [], sets: [] }; state.rar = []; state.lang = ''; state.fa = false; spQ = ''; pageNo[view] = 0; save(); renderDex() }
@@ -491,14 +496,36 @@ function toggleCardOwned(c) {
 const dexGen = d => GENS.findIndex(([a, z]) => d >= a && d <= z) + 1
 const slotGen = s => s.r ? REG_GEN[s.r] : s.mega ? (ZA_MEGAS.has(s.d) ? 9 : 6) : dexGen(s.d)
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
+// Orden del binder: Pokémon de las gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea).
+// Cada bloque lleva los Pokémon nuevos de esa región + las formas regionales de esa región, todo en el orden de su Pokédex regional
+// (Alola actualizada, Galar + Isla de la Armadura + Nevada de la Corona, Hisui, Paldea + Kitakami + Arándano).
+// Los Pokémon antiguos que salen en una Pokédex regional se quedan en su sitio nacional. Una región nueva solo añade un bloque al final.
+const REGDEX = {"1":[722,723,724,725,726,727,728,729,730,731,732,733,734,735,19,20,10,11,12,165,166,167,168,427,428,686,687,570,571,676,172,25,26,736,737,738,438,185,440,113,242,446,143,79,80,199,278,279,63,64,65,52,53,81,82,462,88,89,439,122,23,24,206,58,59,96,97,296,297,235,739,740,92,93,94,425,426,198,430,41,42,169,714,715,50,51,21,22,627,628,629,630,56,57,225,701,741,742,743,669,670,671,548,549,546,547,54,55,238,124,129,130,339,340,86,87,66,67,68,524,525,526,703,302,303,744,745,327,72,73,456,457,746,370,222,747,748,90,91,366,367,368,223,224,458,226,371,372,373,506,507,508,133,134,135,136,196,197,470,471,700,179,180,181,749,750,174,39,40,128,241,283,284,751,752,753,754,755,756,46,47,60,61,62,186,118,119,550,349,350,594,661,662,663,757,758,104,105,115,240,126,467,636,637,759,760,761,762,763,764,127,163,164,352,765,766,704,705,706,351,767,768,120,121,769,770,138,139,140,141,345,346,347,348,408,409,410,411,566,567,564,565,696,697,698,699,246,247,248,708,709,177,178,299,476,771,170,171,772,773,803,804,718,568,569,572,573,204,205,227,132,173,35,36,605,606,774,374,375,376,137,233,474,674,675,775,324,776,228,229,702,777,309,310,239,125,466,74,75,76,551,552,553,328,329,330,443,444,445,343,344,622,623,707,778,353,354,592,593,779,780,359,361,362,478,215,461,27,28,37,38,582,583,584,559,560,624,625,209,210,422,423,369,781,318,319,690,691,692,693,320,321,131,357,102,103,341,342,619,620,782,783,784,587,123,212,214,190,424,667,668,200,429,621,108,463,447,448,147,148,149,142,785,786,787,788,789,790,791,792,793,805,806,794,795,796,797,798,799,800,801,802,807],"2":[810,811,812,813,814,815,816,817,818,824,825,826,10,11,12,736,737,738,163,164,821,822,823,819,820,519,520,521,827,828,263,264,862,831,832,270,271,272,273,274,275,833,834,509,510,835,836,659,660,572,573,761,762,763,43,44,45,182,406,315,407,278,279,595,596,309,310,37,38,58,59,582,583,584,220,221,473,225,361,362,478,343,344,749,750,557,558,622,623,517,518,177,178,759,760,459,460,98,99,194,195,341,342,290,291,292,236,106,107,237,674,675,599,600,601,415,416,436,437,280,281,282,475,425,426,829,830,420,421,434,435,535,536,537,355,356,477,66,67,68,92,93,94,129,130,118,119,223,224,90,91,349,350,550,746,771,568,569,850,851,837,838,839,50,51,529,530,524,525,526,532,533,534,527,528,714,715,95,208,846,847,52,863,53,868,869,742,743,597,598,710,711,172,25,26,133,134,135,136,196,197,470,471,700,840,841,842,677,678,684,685,682,683,751,752,360,202,83,865,170,171,453,454,559,560,618,213,339,340,422,423,767,768,688,689,222,864,859,860,861,856,857,858,757,758,624,625,538,539,109,110,438,185,173,35,36,175,176,468,446,143,546,547,111,112,464,574,575,576,577,578,579,588,589,616,617,605,606,613,614,627,628,629,630,451,452,607,608,609,686,687,215,461,302,303,556,561,447,448,324,778,878,879,211,592,593,747,748,845,848,849,843,844,449,450,632,631,694,695,701,328,329,330,610,611,612,562,867,563,679,680,681,77,78,854,855,876,708,709,755,756,765,766,877,870,780,776,777,872,873,852,853,871,458,226,320,321,712,713,781,131,337,338,439,122,866,554,555,874,875,884,479,132,880,881,882,883,4,5,6,772,773,246,247,248,633,634,635,704,705,706,782,783,784,885,886,887,888,889,890,79,80,199,427,428,440,113,242,174,39,40,753,754,661,662,663,403,404,405,707,63,64,65,72,73,206,626,108,463,621,1,2,3,7,8,9,543,544,545,590,591,764,114,465,570,571,120,121,891,892,587,702,81,82,462,318,319,506,507,508,128,241,123,212,127,214,769,770,298,183,184,60,61,62,186,54,55,293,294,295,227,744,745,619,620,27,28,104,105,115,551,552,553,636,637,690,691,692,693,116,117,230,548,549,102,103,137,233,474,893,238,124,239,125,466,240,126,467,531,615,333,334,442,29,30,31,32,33,34,696,697,698,699,359,371,372,373,443,444,445,138,139,140,141,142,703,374,375,376,41,42,169,564,565,566,567,363,364,365,345,346,347,348,369,304,305,306,147,148,149,377,378,379,894,895,144,145,146,638,639,640,896,897,898],"3":[722,723,724,155,156,157,501,502,503,399,400,396,397,398,403,404,405,265,266,267,268,269,77,78,133,134,135,136,196,197,470,471,700,41,42,169,425,426,401,402,418,419,412,413,414,74,75,76,234,899,446,143,46,47,172,25,26,63,64,65,390,391,392,427,428,420,421,54,55,415,416,123,900,212,214,439,122,190,424,129,130,422,423,211,904,440,113,242,406,315,407,455,548,549,114,465,339,340,453,454,280,281,282,475,193,469,449,450,417,434,435,216,217,901,704,705,706,95,208,111,112,464,438,185,108,463,175,176,468,387,388,389,137,233,474,92,93,94,442,198,430,201,363,364,365,223,224,451,452,58,59,431,432,66,67,68,441,355,356,477,393,394,395,458,226,550,902,37,38,72,73,456,457,240,126,467,81,82,462,436,437,239,125,466,207,472,443,444,445,299,476,100,101,479,433,358,200,429,173,35,36,215,903,461,361,362,478,408,409,410,411,220,221,473,712,713,459,460,570,571,627,628,447,448,480,481,482,485,486,488,641,642,645,905,483,484,487,493,489,490,492,491],"4":[906,907,908,909,910,911,912,913,914,915,916,917,918,919,920,187,188,189,661,662,663,921,922,923,228,229,734,735,819,820,191,192,401,402,664,665,666,415,416,821,822,823,440,113,242,298,183,184,283,284,418,419,194,980,54,55,833,834,174,39,40,280,281,282,475,96,97,92,93,94,924,925,172,25,26,926,927,287,288,289,761,762,763,928,929,930,438,185,744,745,837,838,839,403,404,405,396,397,398,741,179,180,181,548,549,285,286,840,841,842,325,326,931,200,429,296,297,739,740,757,758,231,232,878,879,443,444,445,932,933,934,278,279,129,130,846,847,550,316,317,52,53,425,426,669,670,671,50,51,324,322,323,436,437,610,611,612,56,57,979,307,308,447,448,935,936,937,339,340,938,939,704,705,706,453,454,940,941,133,134,135,136,196,197,470,471,700,206,982,585,586,203,981,88,89,942,943,848,849,702,417,944,945,234,590,591,100,101,81,82,462,132,58,59,216,217,335,336,333,334,672,673,128,667,668,434,435,570,571,215,461,198,430,574,575,576,854,855,778,707,876,946,947,948,949,357,753,754,950,951,952,331,332,953,954,48,49,204,205,123,212,214,955,956,449,450,551,552,553,843,844,749,750,636,637,371,372,373,957,958,959,856,857,858,859,860,861,960,961,962,963,964,965,966,967,968,302,353,354,870,701,442,714,715,885,886,887,969,970,479,971,972,765,766,775,246,247,248,874,875,871,769,770,79,80,199,422,423,90,91,211,370,456,457,779,594,690,691,692,693,602,603,604,747,748,973,147,148,149,872,873,459,460,225,613,614,361,362,478,615,974,975,712,713,627,628,624,625,983,633,634,635,976,977,978,984,985,986,987,988,989,990,991,992,993,994,995,996,997,998,999,1000,1001,1002,1003,1004,1005,1006,1007,1008,167,168,193,469,195,261,262,313,314,341,342,540,541,542,742,743,23,24,69,70,71,161,162,1011,37,38,60,61,62,186,163,164,190,424,220,221,473,273,274,275,708,709,1012,1013,74,75,76,532,533,534,877,446,143,270,271,272,299,476,736,737,738,27,28,207,472,629,630,782,783,784,109,110,619,620,355,356,477,433,358,218,219,607,608,609,173,35,36,349,350,703,580,581,845,902,901,1014,1015,1016,1017,84,85,102,103,111,112,464,239,125,466,240,126,467,900,522,523,235,868,869,328,329,330,731,732,733,72,73,116,117,230,546,547,764,43,44,45,182,170,171,686,687,751,752,236,106,107,237,529,530,677,678,774,408,409,410,411,572,573,227,311,312,559,560,622,623,137,233,474,595,596,374,375,376,86,87,131,904,577,578,579,209,210,884,1018,1019,1,2,3,4,5,6,7,8,9,152,153,154,155,156,157,158,159,160,252,253,254,255,256,257,258,259,260,387,388,389,390,391,392,393,394,395,495,496,497,498,499,500,501,502,503,650,651,652,653,654,655,656,657,658,722,723,724,725,726,727,728,729,730,810,811,812,813,814,815,816,817,818,1020,1021,1023,1022,1024,1009,1010,1025]}
+const SECS = [[0, 'Todo'], [5, 'Base'], [1, 'Alola'], [2, 'Galar'], [3, 'Hisui'], [4, 'Paldea']]
+const blockOf = d => d <= 721 ? 0 : d <= 809 ? 1 : d <= 898 ? 2 : d <= 905 ? 3 : 4
+let secCache = {}, secSrc = null
+const secSlots = () => {
+  if (view !== 'dex') return SLOTS[view]
+  if (secSrc !== SLOTS.dex) { secCache = {}; secSrc = SLOTS.dex }
+  const sec = state.sec || 0
+  if (!secCache[sec]) {
+    const block = r => {
+      const pos = new Map(REGDEX[r].map((d, i) => [d, i]))
+      const key = s => pos.get(s.d) ?? 9e3 + s.d
+      return SLOTS.dex.filter(s => s.r === r || (!s.r && blockOf(s.d) === r)).sort((a, b) => key(a) - key(b) || a.r - b.r || a.d - b.d)
+    }
+    const base = SLOTS.dex.filter(s => !s.r && blockOf(s.d) === 0)
+    secCache[sec] = sec === 5 ? base : sec ? block(sec) : [...base, ...[1, 2, 3, 4].flatMap(block)]
+  }
+  return secCache[sec]
+}
 function drawSlots() {
   const q = query.trim().toLowerCase()
-  const all = SLOTS[view].filter(s => (!state.fa && !state.rar.length && !setCount(mset)) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
+  const all = secSlots().filter(s => (!state.fa && !state.rar.length && !setCount(mset)) || s.cards.some(c => inSet(c) && inRarity(c) && (!state.fa || isFull(c))))
   const list = all.filter(s => {
     if (gen && slotGen(s) !== gen) return false
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
     if (ptype && !s.cards.some(c => c.type === ptype)) return false
-    if (form && view === 'dex' && s.r !== +form) return false
     if (picked && slotState(s).picked !== (picked === 'yes')) return false
     return !have || slotOwned(s) === (have === 'yes')
   })
@@ -509,7 +536,7 @@ function drawSlots() {
   const bar = size && list.length ? pageBar(view, list.length, size) : ''
   const slotTile = s => {
     const st = slotState(s), c = st.card, assigned = st.picked || st.owned
-    if (state.chk) { const ok = !!state.chkd?.[s.key]; return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic"><b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
+    if (state.chk) { const ok = !!state.chkd?.[s.key]; return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic">${spriteImg(s.d)}<b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }
   const sheets = size ? pageSpan(pageNo[view], Math.ceil(list.length / size)).map(q => list.slice(q * size, (q + 1) * size)) : [list]
@@ -918,7 +945,7 @@ function renderBinder() {
   const tile = (c, i) => {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
     const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
-    if (state.chk) { const d = c.forms[0]?.[0], ok = !!state.chkd?.[c.id]; return `<button class="tile ck ${ok ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic"><b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${ok ? '✓' : ''}</i></div></button>` }
+    if (state.chk) { const d = c.forms[0]?.[0], ok = !!state.chkd?.[c.id]; return `<button class="tile ck ${ok ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${spriteImg(d)}<b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${ok ? '✓' : ''}</i></div></button>` }
     return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
   }
   let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards

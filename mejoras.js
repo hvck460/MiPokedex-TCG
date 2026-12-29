@@ -191,7 +191,7 @@ function checkTap(el) {
   navigator.vibrate?.(15)
   save()
   if (binder) { const cs = binderCards(findBinder(binder)); setProgress(cs.filter(c => state.chkd[c.id]).length, cs.length) }
-  else setProgress(SLOTS[view].filter(s => state.chkd[s.key]).length, SLOTS[view].length)
+  else { const ss = secSlots(); setProgress(ss.filter(s => state.chkd[s.key]).length, ss.length) }
 }
 function quickTap(slot, open) {
   navigator.vibrate?.(20)
@@ -264,4 +264,9 @@ function showCheap(cards) {
 document.addEventListener('click', e => {
   if (!e.target.closest('#chk')) return
   state.chk = !state.chk; save(); render()
+})
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sec]'); if (!b) return
+  state.sec = +b.dataset.sec; pageNo.dex = 0; save(); renderDex(); scrollTo(0, 0)
 })

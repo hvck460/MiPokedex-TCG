@@ -1,5 +1,20 @@
 # Cambios
 
+## 2.10.3
+- Pokédex en orden de binder: gens 1-6 y después bloques Alola / Galar / Hisui / Paldea con los Pokémon nuevos de la región y sus formas regionales mezclados en el orden de la Pokédex regional.
+
+## 2.10.2
+- Pokédex como binder real: «Todo» = nacional (formas originales) + bloques Alola, Galar, Hisui y Paldea con las formas regionales en el orden de su Pokédex regional. Pestañas Nacional / Alola / Galar / Hisui / Paldea para ver un solo bloque.
+
+## 2.10.1
+- Las secciones Alola / Galar / Hisui / Paldea llevan la Pokédex regional completa (con las formas regionales en su sitio), no solo las formas.
+
+## 2.10
+- Pokédex por secciones: Nacional (sin formas regionales) y Alola / Galar / Hisui / Paldea con el orden de su Pokédex regional. Se quita el filtro «Todas las formas».
+
+## 2.9
+- La checklist ☑ muestra el sprite del Pokémon (PokeAPI) además del número y el nombre.
+
 ## 2.8
 - La checklist (☑) es una lista aparte: tocar una casilla solo la marca con ✓, sin tocar las cartas que tienes ni abrir el detalle. El contador de arriba cuenta las marcadas.
 

@@ -240,3 +240,9 @@ body.paged .grid.page .tile.ck .pic{flex:1 1 0;aspect-ratio:auto}
 .tile.ck .pic span{font-size:12.5px;overflow-wrap:break-word;word-break:normal;hyphens:auto}
 .grid.p20 .tile.ck .pic span{font-size:10.5px}.grid.p20 .tile.ck .pic b{font-size:10.5px}
 @media (max-width:520px){.ctl{flex-wrap:wrap}.ctl input[type=search]{flex:1 1 100%}}
+
+.tile.ck .pic .spr{width:min(86%,96px);flex:1 1 0;min-height:0;object-fit:contain;image-rendering:pixelated;margin-bottom:-2px}
+.tile.ck.miss .pic .spr{filter:grayscale(1) opacity(.8)}
+.grid.p20 .tile.ck .pic{gap:1px;padding:3px}
+
+.secbar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px}.secbar .chip{flex:none}
