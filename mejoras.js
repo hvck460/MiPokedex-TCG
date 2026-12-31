@@ -270,3 +270,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-sec]'); if (!b) return
   state.sec = +b.dataset.sec; pageNo.dex = 0; save(); renderDex(); scrollTo(0, 0)
 })
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ckhave]'); if (!b) return
+  if (view === 'binders') filters.have = b.dataset.ckhave; else have = b.dataset.ckhave
+  pageNo[view] = 0; render()
+})

@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.11
+- Checklist: filtro Todos / Sin tick / Con tick (combinable con el resto de filtros), también en binders.
+- Vista normal: ☑ azul en las casillas con tick que aún no tienes.
+- Móvil: se puede ver la última hoja (el botón siguiente contaba de 2 en 2 también en móvil).
+- Buscar: precio más barato bajo cada carta en vez de la expansión.
+
 ## 2.10.5
 - Alola, Galar y Hisui vuelven al orden de su Pokédex regional (como en 2.10.3). Solo Paldea va por número nacional, con sus formas ancladas según la Pokédex de Paldea.
 

@@ -1,6 +1,9 @@
 'use strict'
-const VERSION = '2.10.5'
-const NEWS = ['Paldea ahora sigue el orden de la Pokédex nacional (con Wooper y Tauros de Paldea en su sitio). Alola, Galar y Hisui no cambian.',
+const VERSION = '2.11'
+const NEWS = ['Checklist: filtro Todos / Sin tick / Con tick (se combina con los demás filtros). Las casillas con tick llevan un ☑ también en la vista normal si aún no tienes la carta.',
+  'Arreglado: en el móvil no se podía ver la última hoja.',
+  'Buscar: debajo de cada carta ahora sale el precio más barato en vez de la expansión.',
+  'Paldea ahora sigue el orden de la Pokédex nacional (con Wooper y Tauros de Paldea en su sitio). Alola, Galar y Hisui no cambian.',
   'Pokédex en orden de binder: gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea) con sus Pokémon y sus formas regionales en el orden de su Pokédex regional.',
   'La checklist ☑ enseña también el sprite de cada Pokémon junto al número y el nombre.',
   'Botón ☑ (junto a Full art): checklist aparte para ir tachando. Muestra número y nombre en las mismas hojas y, al tocar una casilla, solo se marca con ✓ (no cambia las cartas que tienes ni abre nada). Funciona en Pokédex, Megas y binders.',
@@ -252,6 +255,8 @@ const pageNo = {}
 // Sprite del Pokémon (PokeAPI) para la checklist: solo es una referencia visual
 const spriteUrl = d => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${d}.png`
 const spriteImg = d => d ? `<img class="spr" loading="lazy" decoding="async" alt="" src="${spriteUrl(d)}" onerror="this.remove()">` : ''
+// Atajo para filtrar la checklist: todos / sin tick / con tick (se combina con el resto de filtros)
+const tickBar = cur => !state.chk ? '' : `<div class="secbar">${[['', 'Todos'], ['no', 'Sin tick'], ['yes', 'Con tick']].map(([v, n]) => `<button class="chip ${cur === v ? 'on' : ''}" data-ckhave="${v}">${n}</button>`).join('')}</div>`
 const chkButton = () => `<button id="chk" class="chip ${state.chk ? 'on' : ''}" aria-pressed="${!!state.chk}" aria-label="Ver como checklist" title="Checklist">☑</button>`
 const sizeOf = key => state.sizes[key] ?? (key === 'dex' || key === 'mega' ? 0 : 9)
 const sizeSelect = key => `<select data-size="${esc(key)}" aria-label="Vista">${[[0, 'Lista'], [9, 'Hoja 9'], [12, 'Hoja 12'], [20, 'Hoja 20']].map(([v, n]) => `<option value="${v}" ${sizeOf(key) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`
@@ -267,7 +272,7 @@ function pageBar(key, total, size) {
   pageNo[key] = p
   return `<div class="pager" data-pager="${esc(key)}"><button data-pg="-1" ${p ? '' : 'disabled'} aria-label="Página anterior">‹</button>
     <select data-pgsel aria-label="Página">${pageStarts(pages).map(i => `<option value="${i}" ${i === p ? 'selected' : ''}>${pageSpan(i, pages).length > 1 ? `Hojas ${i + 1}-${i + 2}` : `Hoja ${i + 1}`} de ${pages}${pageLabel(key, i, size)}</option>`).join('')}</select>
-    <button data-pg="1" ${p + (p ? 2 : 1) < pages ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
+    <button data-pg="1" ${p + (p ? pageStep() : 1) < pages ? '' : 'disabled'} aria-label="Página siguiente">›</button>${(key === 'dex' || key === 'mega') && key === view && !binder ? '<button data-goto aria-label="Ir a un Pokémon">Ir a…</button>' : ''}</div>`
 }
 const redraw = () => (view === 'dex' || view === 'mega') && !binder ? drawSlots() : view === 'search' ? drawSearch() : renderBinder()
 document.addEventListener('change', e => {
@@ -427,10 +432,11 @@ function renderDex() {
   $('#filters').innerHTML = `<div class="row ctl">
     <input id="q" type="search" placeholder="Buscar Pokémon" value="${esc(query)}">${faButton()}${chkButton()}${sizeSelect(view)}${fbtn(nActive)}</div>
     ${view === 'dex' ? `<div class="secbar">${SECS.map(([v, n]) => `<button class="chip ${(state.sec || 0) === v ? 'on' : ''}" data-sec="${v}">${n}</button>`).join('')}</div>` : ''}
+    ${tickBar(have)}
     ${panel(nActive, `
     ${viewsBox('dex')}
     <select id="gen" aria-label="Generación"><option value="0">Todas las gen.</option>${GENS.map((_, i) => `<option value="${i + 1}" ${gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select>
-    <select id="have" aria-label="Estado"><option value="">Tengo y faltan</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>Tengo</option><option value="no" ${have === 'no' ? 'selected' : ''}>Me faltan</option></select>
+    <select id="have" aria-label="Estado"><option value="">${state.chk ? 'Con y sin tick' : 'Tengo y faltan'}</option><option value="yes" ${have === 'yes' ? 'selected' : ''}>${state.chk ? 'Con tick' : 'Tengo'}</option><option value="no" ${have === 'no' ? 'selected' : ''}>${state.chk ? 'Sin tick (me faltan)' : 'Me faltan'}</option></select>
     ${langSelect()}
     ${mainSelect('ptype', 'Todos los tipos', Object.entries(TYPES), ptype)}
     ${mainSelect('picked', 'Elegidas y sin elegir', [['yes', 'Con carta elegida'], ['no', 'Sin carta elegida']], picked)}
@@ -496,6 +502,7 @@ function toggleCardOwned(c) {
 
 const dexGen = d => GENS.findIndex(([a, z]) => d >= a && d <= z) + 1
 const slotGen = s => s.r ? REG_GEN[s.r] : s.mega ? (ZA_MEGAS.has(s.d) ? 9 : 6) : dexGen(s.d)
+const TICKED = '<span class="tkd" title="Marcada en tu checklist">☑</span>'
 const OWNED = '<span class="badge" title="La tengo">✓</span>'
 // Orden del binder: Pokémon de las gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea).
 // Cada bloque lleva los Pokémon nuevos de esa región + las formas regionales de esa región, todo en el orden de su Pokédex regional
@@ -546,7 +553,7 @@ function drawSlots() {
     if (q && !(slotName(s).toLowerCase().includes(q) || String(s.d) === q)) return false
     if (ptype && !s.cards.some(c => c.type === ptype)) return false
     if (picked && slotState(s).picked !== (picked === 'yes')) return false
-    return !have || slotOwned(s) === (have === 'yes')
+    return !have || (state.chk ? !!state.chkd?.[s.key] : slotOwned(s)) === (have === 'yes')
   })
   const isOn = state.chk ? s => !!state.chkd?.[s.key] : slotOwned
   setProgress(all.filter(isOn).length, all.length)
@@ -556,7 +563,7 @@ function drawSlots() {
   const slotTile = s => {
     const st = slotState(s), c = st.card, assigned = st.picked || st.owned
     if (state.chk) { const ok = !!state.chkd?.[s.key]; return `<button class="tile ck ${ok ? 'own' : 'miss'}" data-slot="${s.key}"><div class="pic">${spriteImg(s.d)}<b>${num(s.d)}</b><span>${esc(slotName(s))}</span><i>${ok ? '✓' : ''}</i></div></button>` }
-    return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
+    return `<button class="tile ${assigned ? 'set' : 'miss'}" data-slot="${s.key}"><div class="pic">${c ? img(variant(c, s), null, size > 0) : 'Sin cartas'}</div>${c && state.owned[c.id] ? OWNED : state.chkd?.[s.key] ? TICKED : ''}<small>${num(s.d)} ${esc(slotName(s))}</small></button>`
   }
   const sheets = size ? pageSpan(pageNo[view], Math.ceil(list.length / size)).map(q => list.slice(q * size, (q + 1) * size)) : [list]
   const grids = sheets.map(a => `<div class="grid ${size ? 'page p' + size : ''}">${a.map(slotTile).join('')}</div>`).join('')
@@ -587,7 +594,7 @@ const applyFilters = (list, ignorePrice) => list.filter(c => passes(c) &&
   (!filters.illu || c.illu === filters.illu) &&
   (!filters.dex || c.forms.some(f => f[0] === +filters.dex)) &&
   (!filters.kind || kind(c) === filters.kind) &&
-  (!filters.have || !!state.owned[c.id] === (filters.have === 'yes')) &&
+  (!filters.have || (state.chk && view === 'binders' ? !!state.chkd?.[c.id] : !!state.owned[c.id]) === (filters.have === 'yes')) &&
   (ignorePrice || !filters.max || (cheapV(prices[c.id]) || Infinity) <= +filters.max) &&
   (!state.noImgHide || !noImg.has(c.id)))
 
@@ -949,7 +956,7 @@ function renderBinder() {
     size ? '<button data-b="img">Compartir esta hoja como imagen</button>' : '',
     '<button data-b="offline">Guardar imágenes para usar sin conexión</button>',
     b.builtin ? '' : '<button data-b="delete" class="danger">Borrar binder</button>'].join('')
-  $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${chkButton()}${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>
+  $('#filters').innerHTML = `<div class="row ctl"><button class="icon" data-b="back" aria-label="Volver">‹</button><b class="bname">${esc(b.name)}</b>${chkButton()}${sizeSelect(b.id)}${fp.btn}${tools ? `<button class="icon" data-fopen="m" aria-label="Más opciones">⋯</button>` : ''}</div>${tickBar(filters.have)}
     ${reorder ? '<div class="notice">Toca una carta y luego su destino. Con ‹ › puedes cambiar de hoja. <button data-b="reorder">Listo</button></div>' : ''}
     ${fp.act}
     ${fp.drawer.replace('<div class="dbody fgrid">', '<div class="dbody fgrid">' + viewsBox('binder') + fp.search)}
@@ -965,7 +972,7 @@ function renderBinder() {
     if (!c) return `<button class="tile hole" ${reorder ? `data-pos="${i}"` : 'disabled'} aria-label="Hueco vacío"></button>`
     const act = reorder ? `data-pos="${i}"` : `data-open="${esc(c.id)}"`
     if (state.chk) { const d = c.forms[0]?.[0], ok = !!state.chkd?.[c.id]; return `<button class="tile ck ${ok ? 'own' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${spriteImg(d)}<b>${d ? num(d) : esc(c.localId)}</b><span>${esc(c.name)}</span><i>${ok ? '✓' : ''}</i></div></button>` }
-    return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
+    return `<button class="tile ${colored(c) ? 'set' : 'miss'} ${selPos === i ? 'sel' : ''}" ${act}><div class="pic">${img(c, b.lang, size > 0)}</div>${state.owned[c.id] ? OWNED : state.chkd?.[c.id] ? TICKED : ''}<small>${esc(c.name)}${b.id === 'dupes' ? ' ×' + qty(c.id) : ''}</small></button>`
   }
   let items = canSort ? b.cards.map(id => BYID.get(id) || null) : cards
   if (size) while (items.length % size || !items.length) items = [...items, null]

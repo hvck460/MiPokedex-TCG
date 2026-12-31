@@ -23,13 +23,26 @@ function renderSearch() {
   bindFilters($('#filters'), () => { searchLimit = 90; renderSearch() })
   drawSearch()
 }
-const miniCell = c => `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}${famBadge(c) ? `<span class="lg">${famBadge(c)}</span>` : ''}<span class="price"><small>${esc(c.set.id)} ${esc(c.localId)}</small></span></button>`
+const miniCell = c => `<button class="cell ${state.owned[c.id] ? 'own' : ''}" data-card="${esc(c.id)}"><div class="pic">${img(c)}</div>${state.owned[c.id] ? OWNED : ''}${famBadge(c) ? `<span class="lg">${famBadge(c)}</span>` : ''}<span class="price"><b>${shortPrice(prices[c.id])}</b></span></button>`
+let spTimer = 0, spToken = 0
+function loadSearchPrices(cards) {
+  clearTimeout(spTimer)
+  const mine = ++spToken
+  const need = cards.filter(c => !prices[c.id] || Date.now() - prices[c.id].at > DAY)
+  if (!need.length) return
+  spTimer = setTimeout(() => getPrices(need, (c, p) => {
+    if (mine !== spToken || view !== 'search') return
+    const cell = [...document.querySelectorAll('.cgrid [data-card]')].find(r => r.dataset.card === c.id)
+    if (cell) cell.querySelector('.price b').textContent = shortPrice(p)
+  }), 500)
+}
 function drawSearch() {
   if (!searchActive()) { $('#count').textContent = ''; return void ($('#main').innerHTML = '<p class="empty">Escribe un nombre, una expansión (SV2a), un ilustrador o un número, o abre Filtros para elegir rareza, ilustrador, Pokémon o expansión.</p>') }
   const shown = collapse(applyFilters(CARDS))
   $('#count').textContent = `${shown.length.toLocaleString('es-ES')} cartas`
   $('#main').innerHTML = shown.length ? `<div class="cgrid">${shown.slice(0, searchLimit).map(miniCell).join('')}</div>
     ${shown.length > searchLimit ? '<button class="more" data-sq="more">Ver más</button>' : ''}` : '<p class="empty">No hay cartas con eso.</p>'
+  loadSearchPrices(shown.slice(0, searchLimit))
   const more = $('[data-sq=more]')
   if (more) more.onclick = () => { searchLimit += 90; drawSearch() }
 }
