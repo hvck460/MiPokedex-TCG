@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.10.5
+- Alola, Galar y Hisui vuelven al orden de su Pokédex regional (como en 2.10.3). Solo Paldea va por número nacional, con sus formas ancladas según la Pokédex de Paldea.
+
+## 2.10.4
+- Bloques regionales: Pokémon nuevos por número nacional (sin saltos) y formas regionales insertadas según su posición en la Pokédex regional.
+
 ## 2.10.3
 - Pokédex en orden de binder: gens 1-6 y después bloques Alola / Galar / Hisui / Paldea con los Pokémon nuevos de la región y sus formas regionales mezclados en el orden de la Pokédex regional.
 

@@ -1,6 +1,7 @@
 'use strict'
-const VERSION = '2.10.3'
-const NEWS = ['Pokédex en orden de binder: gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea) con sus Pokémon y sus formas regionales en el orden de su Pokédex regional.',
+const VERSION = '2.10.5'
+const NEWS = ['Paldea ahora sigue el orden de la Pokédex nacional (con Wooper y Tauros de Paldea en su sitio). Alola, Galar y Hisui no cambian.',
+  'Pokédex en orden de binder: gens 1-6 en orden nacional y después un bloque por región (Alola, Galar, Hisui, Paldea) con sus Pokémon y sus formas regionales en el orden de su Pokédex regional.',
   'La checklist ☑ enseña también el sprite de cada Pokémon junto al número y el nombre.',
   'Botón ☑ (junto a Full art): checklist aparte para ir tachando. Muestra número y nombre en las mismas hojas y, al tocar una casilla, solo se marca con ✓ (no cambia las cartas que tienes ni abre nada). Funciona en Pokédex, Megas y binders.',
   'En PC la hoja 1 va sola y las demás de dos en dos (2-3, 4-5…).',
@@ -509,10 +510,28 @@ const secSlots = () => {
   if (secSrc !== SLOTS.dex) { secCache = {}; secSrc = SLOTS.dex }
   const sec = state.sec || 0
   if (!secCache[sec]) {
-    const block = r => {
+    // Alola, Galar y Hisui siguen el orden de su Pokédex regional (así está montado el binder).
+    // Paldea: los Pokémon nuevos van en orden de número nacional y cada forma regional se coloca justo después del
+    // último Pokémon del bloque que la precede en la Pokédex de Paldea.
+    const regional = r => {
       const pos = new Map(REGDEX[r].map((d, i) => [d, i]))
       const key = s => pos.get(s.d) ?? 9e3 + s.d
       return SLOTS.dex.filter(s => s.r === r || (!s.r && blockOf(s.d) === r)).sort((a, b) => key(a) - key(b) || a.r - b.r || a.d - b.d)
+    }
+    const block = r => r < 4 ? regional(r) : national(r)
+    const national = r => {
+      const pos = new Map(REGDEX[r].map((d, i) => [d, i]))
+      const mons = SLOTS.dex.filter(s => !s.r && blockOf(s.d) === r).sort((a, b) => a.d - b.d)
+      const forms = SLOTS.dex.filter(s => s.r === r).sort((a, b) => (pos.get(a.d) ?? 9e3 + a.d) - (pos.get(b.d) ?? 9e3 + b.d))
+      const anchor = new Map()
+      for (const f of forms) {
+        const p = pos.get(f.d) ?? 9e3
+        let best = null
+        for (const m of mons) if (pos.has(m.d) && pos.get(m.d) < p && (!best || pos.get(m.d) > pos.get(best.d))) best = m
+        const k = best ? best.key : ''
+        anchor.set(k, [...(anchor.get(k) || []), f])
+      }
+      return [...(anchor.get('') || []), ...mons.flatMap(m => [m, ...(anchor.get(m.key) || [])])]
     }
     const base = SLOTS.dex.filter(s => !s.r && blockOf(s.d) === 0)
     secCache[sec] = sec === 5 ? base : sec ? block(sec) : [...base, ...[1, 2, 3, 4].flatMap(block)]
